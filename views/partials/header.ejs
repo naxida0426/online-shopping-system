@@ -14,7 +14,7 @@
 <header class="site-header">
   <nav class="container-xl header-grid <%= typeof catalogSearch !== 'undefined' && catalogSearch ? 'header-grid-catalog' : '' %>" aria-label="主导航">
     <a class="brand" href="/" aria-label="VIBE LAB 灵感实验室首页"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="/images/icons.svg#sun"/></svg></span><span><strong>VIBE LAB</strong></span></a>
-    <div class="main-nav"><a href="/" class="<%= activePage === 'home' ? 'active' : '' %>">实验室首页</a><a href="/products" class="<%= activePage === 'products' ? 'active' : '' %>">全部好物</a><a href="/orders" class="<%= activePage === 'orders' ? 'active' : '' %>">订单档案</a></div>
+    <div class="main-nav"><a href="/" class="<%= activePage === 'home' ? 'active' : '' %>">实验室首页</a><a href="/products" class="<%= activePage === 'products' ? 'active' : '' %>">全部好物</a><% if (currentUser && currentUser.role === 'admin') { %><a href="/admin/orders" class="<%= activePage === 'admin' && typeof adminPage !== 'undefined' && adminPage === 'orders' ? 'active' : '' %>">订单管理</a><% } else { %><a href="/orders" class="<%= activePage === 'orders' ? 'active' : '' %>">订单管理</a><% } %></div>
     <% if (typeof catalogSearch === 'undefined' || !catalogSearch) { %><%- include('product-search', { searchCategory: null, searchSort: null }) %><% } %>
     <div class="header-actions"><% const count = typeof cartQuantity === 'number' ? cartQuantity : 0; %>
       <a href="/cart" class="cart-link" aria-label="购物袋，<%= count %> 件商品"><svg class="icon" aria-hidden="true"><use href="/images/icons.svg#bag"/></svg>购物袋 <span class="cart-count"><%= count %></span></a>

@@ -49,6 +49,8 @@ module.exports=async function verifyBusiness(t,{pool,base}){
    for(const path of ['/admin','/admin/products','/admin/products/new','/admin/orders','/admin/stats','/admin/stats/data']){assert.equal((await guest.request(path)).status,303);assert.equal((await alice.request(path)).status,403);assert.equal((await staff.request(path)).status,path==='/admin'?303:200);}
    assert.equal((await alice.post('/admin/products',{...body,role:'admin'})).status,403);
    assert.equal((await staff.request('/admin/products',body)).status,403);
+   assert.ok((await staff.request('/')).body.includes('href="/admin/orders" class="">订单管理</a>'));
+   assert.ok((await alice.request('/')).body.includes('href="/orders" class="">订单管理</a>'));
   });
   await t.test('管理员创建商品、校验字段、唯一 SKU，真实前台可见',async()=>{
    assert.equal((await staff.post('/admin/products',{...body,price:'-1'})).status,422);
