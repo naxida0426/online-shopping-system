@@ -149,15 +149,32 @@ async function setup() {
   console.log(`本机 MySQL 已配置（127.0.0.1:${port}），随机凭据仅写入被忽略的 .env。`);
 }
 
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
 async function start() {
   const { port } = await readMetadata();
   if (await portOpen(port)) {
     console.log(`本机数据库端口 ${port} 已响应，可执行 npm run db:check 验证。`);
     return;
   }
+  const pidPath = path.join(local, "mysql.pid");
+  if (await exists(pidPath)) {
+    const pid = Number.parseInt((await fs.readFile(pidPath, "utf8")).trim(), 10);
+    if (!isProcessAlive(pid)) {
+      await fs.unlink(pidPath).catch(() => {});
+    }
+  }
   // TCP 端口会先于 InnoDB 文件锁释放，必须等旧进程完整退出再启动。
-  for (let attempt = 0; attempt < 120 && await exists(path.join(local, "mysql.pid")); attempt++) await wait(250);
-  if (await exists(path.join(local, "mysql.pid"))) throw new LocalMysqlError("旧 MySQL 进程尚未完整退出，请等待后重试，不要删除数据目录。");
+  for (let attempt = 0; attempt < 120 && await exists(pidPath); attempt++) await wait(250);
+  if (await exists(pidPath)) throw new LocalMysqlError("旧 MySQL 进程尚未完整退出，请等待后重试，不要删除数据目录。");
   launch();
   await ready(port);
   console.log(`MySQL 已启动：127.0.0.1:${port}。`);

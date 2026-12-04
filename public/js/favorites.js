@@ -6,11 +6,26 @@ document.addEventListener("submit", async event => {
   if (button.disabled) return;
   button.disabled = true;
   const error = form.querySelector("[data-favorite-error]");
-  error.textContent = "";
+  if (error) error.textContent = "";
   try {
-    const response = await fetch(form.getAttribute("action"), { method: "POST", headers: { Accept: "application/json" }, body: new URLSearchParams(new FormData(form)) });
-    if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("收藏未更新，请刷新页面后重试。");
+    const response = await fetch(form.getAttribute("action"), {
+      method: "POST",
+      headers: { Accept: "application/json" },
+      body: new URLSearchParams(new FormData(form))
+    });
+    const isJson = response.headers.get("content-type")?.includes("application/json");
+    if (response.status === 401 && isJson) {
+      const data = await response.json();
+      location.href = data.loginUrl || `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+      return;
+    }
+    if (response.redirected && new URL(response.url).pathname === "/login") {
+      location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+      return;
+    }
+    if (!isJson) throw new Error("收藏未更新，请刷新页面后重试。");
     const result = await response.json();
+    if (!response.ok) throw new Error(result.message || "收藏未更新，请刷新页面后重试。");
     document.querySelectorAll(`form[data-favorite-id="${form.dataset.favoriteId}"]`).forEach(target => {
       target.querySelector('input[name="action"]').value = result.isFavorite ? "remove" : "add";
       const control = target.querySelector("button");
@@ -19,6 +34,9 @@ document.addEventListener("submit", async event => {
       control.querySelector("[aria-hidden]").textContent = result.isFavorite ? "♥" : "♡";
       control.querySelector("[data-favorite-label]").textContent = result.isFavorite ? "已收藏" : "收藏";
     });
-  } catch (failure) { error.textContent = failure.message; }
-  finally { button.disabled = false; }
+  } catch (failure) {
+    if (error) error.textContent = failure.message;
+  } finally {
+    button.disabled = false;
+  }
 });

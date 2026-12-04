@@ -107,6 +107,45 @@ module.exports=async function(t,{pool,base}){
    const zero=await makeOrder(bob);await applyCode(bob,zero,c.code);const order=await getOwnOrder(bob,zero);assert.equal(order.total,'0.00');assert.equal(order.couponDiscount,'1.23');
    await simulatePayment(bob,zero,'success');assert.equal((await getOwnOrder(bob,zero)).payment.amount,'0.00');
   });
+  await t.test('闪购优惠件数受加购数量限制，普通加购或改数量不放大折扣，混合件数下单拆分明细',async()=>{
+   await pool.execute("UPDATE products SET price='100.00' WHERE id=?",[productId]);
+   await pool.execute('UPDATE flash_offers SET product_id=?,expires_at=DATE_ADD(NOW(),INTERVAL 2 HOUR) WHERE id=?',[productId,offerId]);
+   await addItem(alice,productId,'1',String(offerId));
+   await addItem(alice,productId,'2');
+   let cart=await getCart(alice);
+   assert.equal(cart.items[0].quantity,3);
+   assert.equal(cart.items[0].flashQuantity,1);
+   assert.equal(cart.items[0].regularQuantity,2);
+   assert.equal(cart.total,'280.00');
+   const {updateItem}=require('../services/cartService');
+   await updateItem(alice,cart.items[0].id,'4');
+   cart=await getCart(alice);
+   assert.equal(cart.items[0].flashQuantity,1);
+   assert.equal(cart.total,'380.00');
+   const token=randomUUID();
+   const mixedOrderId=await createOrder(alice,token,{token,fingerprint:cartFingerprint(cart.items)},shipping);
+   const mixedOrder=await getOwnOrder(alice,mixedOrderId);
+   assert.equal(mixedOrder.total,'380.00');
+   assert.equal(mixedOrder.flashDiscount,'20.00');
+   assert.equal(mixedOrder.items.length,2);
+   assert.deepEqual(mixedOrder.items.map(i=>[i.price,i.quantity,i.subtotal]),[['80.00',1,'80.00'],['100.00',3,'300.00']]);
+   await pool.execute("UPDATE products SET price='123.45' WHERE id=?",[productId]);
+  });
+  await t.test('过期订单占用的兑换码在应用到新单时惰性释放，首次领券返回 expiresAt',async()=>{
+   const freshUser=`promo_lazy_${suffix}`;
+   const [u]=await pool.execute('INSERT INTO users(username,email,password_hash) VALUES(?,?,?)',[freshUser,freshUser+'@example.invalid',await bcrypt.hash(password,10)]);
+   users.push(u.insertId);
+   const coupon=await issueCode(u.insertId);
+   assert.ok(coupon.expiresAt);
+   const expiredOrder=await makeOrder(u.insertId);
+   await applyCode(u.insertId,expiredOrder,coupon.code);
+   await pool.execute('UPDATE orders SET expires_at=DATE_SUB(NOW(),INTERVAL 5 SECOND) WHERE id=?',[expiredOrder]);
+   const nextOrder=await makeOrder(u.insertId);
+   assert.equal(await applyCode(u.insertId,nextOrder,coupon.code),'coupon_applied');
+   const closed=await getOwnOrder(u.insertId,expiredOrder);
+   assert.equal(closed.orderStatus,'cancelled');
+   assert.equal(closed.cancelReason,'timeout');
+  });
   await t.test('过期活动不能加购，旧八折快照不能按原价悄悄下单',async()=>{
    await pool.execute('UPDATE flash_offers SET product_id=? WHERE id=?',[productId,offerId]);
    await addItem(alice,productId,'1',String(offerId));const cart=await getCart(alice),token=randomUUID();

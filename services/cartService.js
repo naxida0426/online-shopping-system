@@ -2,11 +2,14 @@ const { getPool } = require("../config/db");
 const { isValidProductId } = require("../utils/catalog");
 const { toCents, formatCents } = require("../utils/money");
 const { withUserTransaction } = require("../config/transaction");
-const { flashPrice } = require('../utils/promotions');
-const { rotateFlashOffer } = require('./promotionService');
+const { flashPrice } = require("../utils/promotions");
+const { rotateFlashOffer } = require("./promotionService");
 
 class CartError extends Error {
-  constructor(message, status = 422) { super(message); this.status = status; }
+  constructor(message, status = 422) {
+    super(message);
+    this.status = status;
+  }
 }
 
 function readQuantity(value) {
@@ -17,7 +20,9 @@ function readQuantity(value) {
 }
 
 function readId(value) {
-  if (!["string", "number"].includes(typeof value) || !isValidProductId(value)) throw new CartError("商品或购物车条目不存在。", 404);
+  if (!["string", "number"].includes(typeof value) || !isValidProductId(value)) {
+    throw new CartError("商品或购物车条目不存在。", 404);
+  }
   return Number(value);
 }
 
@@ -28,40 +33,79 @@ function unavailableReason(row, quantity) {
   return "";
 }
 
+async function getCartQuantity(userId) {
+  const [[row]] = await getPool().execute("SELECT COALESCE(SUM(quantity), 0) AS quantity FROM cart_items WHERE user_id = ?", [userId]);
+  return Number(row?.quantity || 0);
+}
+
 async function getCart(userId) {
   const [rows] = await getPool().execute(
-    `SELECT ci.id, ci.product_id, ci.quantity, p.name, p.sku, p.price, p.stock, p.image_path,
+    `SELECT ci.id, ci.product_id, ci.quantity, ci.flash_offer_id, ci.flash_quantity,
+            p.name, p.sku, p.price, p.stock, p.image_path,
             p.is_demo, p.status, p.deleted_at, c.is_active,
-            (f.id IS NOT NULL AND f.expires_at>NOW()) AS flash_active, ci.flash_offer_id
-     FROM cart_items ci JOIN products p ON p.id = ci.product_id JOIN categories c ON c.id = p.category_id
-     LEFT JOIN flash_offers f ON f.id=ci.flash_offer_id WHERE ci.user_id = ? ORDER BY ci.id DESC`, [userId]
+            (f.id IS NOT NULL AND f.expires_at > NOW()) AS flash_active
+     FROM cart_items ci
+     JOIN products p ON p.id = ci.product_id
+     JOIN categories c ON c.id = p.category_id
+     LEFT JOIN flash_offers f ON f.id = ci.flash_offer_id
+     WHERE ci.user_id = ?
+     ORDER BY ci.id DESC`,
+    [userId]
   );
   let total = 0n;
   let quantity = 0;
   let validQuantity = 0;
   const items = rows.map(row => {
     const reason = unavailableReason(row, row.quantity);
-    const price=row.flash_active?flashPrice(row.price):row.price;
-    const subtotal = toCents(price) * BigInt(row.quantity);
+    const discountedPrice = flashPrice(row.price);
+    const activeFlashQty = row.flash_active ? Math.min(row.quantity, Number(row.flash_quantity || 0)) : 0;
+    const regularQty = row.quantity - activeFlashQty;
+    const subtotal = toCents(discountedPrice) * BigInt(activeFlashQty) + toCents(row.price) * BigInt(regularQty);
+    const fullFlash = activeFlashQty > 0 && regularQty === 0;
+    const price = fullFlash ? discountedPrice : row.price;
     quantity += row.quantity;
-    if (!reason) { total += subtotal; validQuantity += row.quantity; }
+    if (!reason) {
+      total += subtotal;
+      validQuantity += row.quantity;
+    }
     return {
-      id: row.id, productId: row.product_id, name: row.name, sku: row.sku, quantity: row.quantity,
-      price, originalPrice:row.price,isFlashSale:Boolean(row.flash_active),flashExpired:Boolean(row.flash_offer_id&&!row.flash_active), subtotal: formatCents(subtotal), stock: row.stock, isDemo: Boolean(row.is_demo),
+      id: row.id,
+      productId: row.product_id,
+      name: row.name,
+      sku: row.sku,
+      quantity: row.quantity,
+      price,
+      originalPrice: row.price,
+      flashPrice: activeFlashQty > 0 ? discountedPrice : null,
+      flashQuantity: activeFlashQty,
+      regularQuantity: regularQty,
+      isFlashSale: activeFlashQty > 0,
+      flashExpired: Boolean(row.flash_offer_id && Number(row.flash_quantity || 0) > 0 && !row.flash_active),
+      subtotal: formatCents(subtotal),
+      stock: row.stock,
+      isDemo: Boolean(row.is_demo),
       image: /^\/images\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(row.image_path) ? row.image_path : "/images/product-placeholder.svg",
-      available: !reason, reason,
+      available: !reason,
+      reason,
       canUpdate: row.status === "active" && !row.deleted_at && Boolean(row.is_active) && row.stock > 0,
       maxQuantity: Math.min(row.stock, 999)
     };
   });
-  return { items, quantity, validQuantity, total: formatCents(total), unavailableCount: items.filter(item => !item.available).length };
+  return {
+    items,
+    quantity,
+    validQuantity,
+    total: formatCents(total),
+    unavailableCount: items.filter(item => !item.available).length
+  };
 }
 
 async function lockProduct(connection, id) {
   // 总是先锁商品、再锁购物车条目，防止并发加入时覆盖数量或突破库存上限。
   const [rows] = await connection.execute(
     `SELECT p.stock, p.status, p.deleted_at, c.is_active FROM products p
-     JOIN categories c ON c.id = p.category_id WHERE p.id = ? FOR UPDATE OF p FOR SHARE OF c`, [id]
+     JOIN categories c ON c.id = p.category_id WHERE p.id = ? FOR UPDATE OF p FOR SHARE OF c`,
+    [id]
   );
   if (!rows.length) throw new CartError("商品不存在或暂时无法加入购物车。", 404);
   return rows[0];
@@ -76,23 +120,47 @@ function checkQuantity(product, quantity) {
 async function addItem(userId, productValue, quantityValue, flashOfferValue) {
   const productId = readId(productValue);
   const quantity = readQuantity(quantityValue);
-  const offerId=flashOfferValue===undefined || flashOfferValue===''?null:readId(flashOfferValue);
+  const offerId = flashOfferValue === undefined || flashOfferValue === "" ? null : readId(flashOfferValue);
   return withUserTransaction(userId, async connection => {
     // Flash checkout follows the same offer → product lock order.
-    if(offerId){
-      const [[offer]]=await connection.execute('SELECT id FROM flash_offers WHERE id=? AND product_id=? AND expires_at>NOW() FOR UPDATE',[offerId,productId]);
-      if(!offer)throw new CartError('闪购已结束或商品不匹配，请刷新首页。',409);
+    if (offerId) {
+      const [[offer]] = await connection.execute(
+        "SELECT id FROM flash_offers WHERE id = ? AND product_id = ? AND expires_at > NOW() FOR UPDATE",
+        [offerId, productId]
+      );
+      if (!offer) throw new CartError("闪购已结束或商品不匹配，请刷新首页。", 409);
     }
     const product = await lockProduct(connection, productId);
-    const [rows] = await connection.execute("SELECT id, quantity FROM cart_items WHERE user_id = ? AND product_id = ? FOR UPDATE", [userId, productId]);
+    const [rows] = await connection.execute(
+      "SELECT id, quantity, flash_offer_id, flash_quantity FROM cart_items WHERE user_id = ? AND product_id = ? FOR UPDATE",
+      [userId, productId]
+    );
     const nextQuantity = (rows[0]?.quantity || 0) + quantity;
     checkQuantity(product, nextQuantity);
     if (rows.length) {
-      await connection.execute("UPDATE cart_items SET quantity = ?,flash_offer_id=COALESCE(?,flash_offer_id) WHERE id = ? AND user_id = ?", [nextQuantity,offerId, rows[0].id, userId]);
+      const existing = rows[0];
+      // 普通加购不放大闪购优惠件数；闪购加购仅对本次闪购数量累计优惠件数。
+      let nextOfferId = existing.flash_offer_id;
+      let nextFlashQuantity = Number(existing.flash_quantity || 0);
+      if (offerId) {
+        if (existing.flash_offer_id && existing.flash_offer_id !== offerId) {
+          const [[prevOffer]] = await connection.execute("SELECT id FROM flash_offers WHERE id = ? AND expires_at > NOW()", [existing.flash_offer_id]);
+          if (!prevOffer) nextFlashQuantity = 0;
+        }
+        nextOfferId = offerId;
+        nextFlashQuantity = Math.min(nextQuantity, nextFlashQuantity + quantity);
+      }
+      await connection.execute(
+        "UPDATE cart_items SET quantity = ?, flash_offer_id = ?, flash_quantity = ? WHERE id = ? AND user_id = ?",
+        [nextQuantity, nextOfferId, nextFlashQuantity, existing.id, userId]
+      );
     } else {
-      await connection.execute("INSERT INTO cart_items (user_id, product_id, quantity,flash_offer_id) VALUES (?, ?, ?,?)", [userId, productId, quantity,offerId]);
+      await connection.execute(
+        "INSERT INTO cart_items (user_id, product_id, quantity, flash_offer_id, flash_quantity) VALUES (?, ?, ?, ?, ?)",
+        [userId, productId, quantity, offerId, offerId ? quantity : 0]
+      );
     }
-    if(offerId)await rotateFlashOffer(connection,offerId,productId);
+    if (offerId) await rotateFlashOffer(connection, offerId, productId);
   });
 }
 
@@ -106,7 +174,11 @@ async function updateItem(userId, itemValue, quantityValue) {
     const [rows] = await connection.execute("SELECT id FROM cart_items WHERE id = ? AND user_id = ? FOR UPDATE", [itemId, userId]);
     if (!rows.length) throw new CartError("购物车条目不存在，或已经被移除。", 404);
     checkQuantity(product, quantity);
-    await connection.execute("UPDATE cart_items SET quantity = ? WHERE id = ? AND user_id = ?", [quantity, itemId, userId]);
+    // 购物车增减数量时，闪购优惠件数只缩不增，防止增量套利。
+    await connection.execute(
+      "UPDATE cart_items SET quantity = ?, flash_quantity = LEAST(flash_quantity, ?) WHERE id = ? AND user_id = ?",
+      [quantity, quantity, itemId, userId]
+    );
   });
 }
 
@@ -118,4 +190,4 @@ async function removeItem(userId, itemValue) {
   });
 }
 
-module.exports = { getCart, addItem, updateItem, removeItem, CartError, readQuantity, unavailableReason };
+module.exports = { getCartQuantity, getCart, addItem, updateItem, removeItem, CartError, readQuantity, unavailableReason };

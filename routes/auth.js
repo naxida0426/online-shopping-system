@@ -1,9 +1,11 @@
 const express = require("express");
 const { registrationInput, registerUser, authenticate } = require("../services/userService");
 const { safeReturnTo, csrfToken, verifyCsrf, sessionAction } = require("../utils/auth");
+const { pageTitle } = require("../utils/http");
 const { requireAuth } = require("../middleware/auth");
 const { cookieName, cookieOptions } = require("../config/session");
 const { deleteAccount, AccountError } = require("../services/accountService");
+
 const router = express.Router();
 
 async function form(req, res, page, status = 200, errors = [], values = {}) {
@@ -12,12 +14,22 @@ async function form(req, res, page, status = 200, errors = [], values = {}) {
   delete req.session.registered;
   await sessionAction(req, "save");
   res.status(status).render(`auth/${page}`, {
-    title: `${page === "login" ? "登录" : "注册"} · 拾光商城`, activePage: page, query: "",
-    csrfToken: token, nextUrl: safeReturnTo(req.body?.next || req.query.next), errors, values, registered
+    title: pageTitle(page === "login" ? "登录" : "注册"),
+    activePage: page,
+    query: "",
+    csrfToken: token,
+    nextUrl: safeReturnTo(req.body?.next || req.query.next),
+    errors,
+    values,
+    registered
   });
 }
 
-router.use((req, res, next) => { res.set("Cache-Control", "no-store"); next(); });
+router.use((req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
+
 router.get(["/login", "/register"], (req, res) => {
   if (req.user) return res.redirect(303, safeReturnTo(req.query.next));
   return form(req, res, /^\/register\/?$/i.test(req.path) ? "register" : "login");
@@ -54,7 +66,9 @@ router.post("/login", verifyCsrf, async (req, res, next) => {
     csrfToken(req);
     await sessionAction(req, "save");
     res.redirect(303, safeReturnTo(req.body.next));
-  } catch (error) { next(error); }
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.post("/logout", verifyCsrf, async (req, res, next) => {
@@ -62,21 +76,42 @@ router.post("/logout", verifyCsrf, async (req, res, next) => {
     await sessionAction(req, "destroy");
     res.clearCookie(cookieName, cookieOptions());
     res.redirect(303, "/login");
-  } catch (error) { next(error); }
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.get("/account", requireAuth, (req, res) => res.render("auth/account", {
-  title: "我的账户 · 拾光商城", activePage: "account", query: ""
-}));
+router.get("/account", requireAuth, (req, res) =>
+  res.render("auth/account", {
+    title: pageTitle("我的账户"),
+    activePage: "account",
+    query: ""
+  })
+);
 
 function deletionForm(req, res, status = 200, errorMessage = "") {
-  if (req.user.role !== "customer") return res.status(409).render("message", {
-    title: "无法注销账号", icon: "info", message: "管理员账号不支持自助注销", description: "管理员账号用于管理商品、订单及销售统计。",
-    activePage: "account", query: "", actionUrl: "/account", actionLabel: "返回账户"
+  if (req.user.role !== "customer") {
+    return res.status(409).render("message", {
+      title: pageTitle("无法注销账号"),
+      icon: "info",
+      message: "管理员账号不支持自助注销",
+      description: "管理员账号用于管理商品、订单及销售统计。",
+      activePage: "account",
+      query: "",
+      actionUrl: "/account",
+      actionLabel: "返回账户"
+    });
+  }
+  return res.status(status).render("auth/delete", {
+    title: pageTitle("注销账号"),
+    activePage: "account",
+    query: "",
+    errorMessage
   });
-  return res.status(status).render("auth/delete", { title: "注销账号 · 拾光商城", activePage: "account", query: "", errorMessage });
 }
+
 router.get("/account/delete", requireAuth, (req, res) => deletionForm(req, res));
+
 router.post("/account/delete", requireAuth, verifyCsrf, async (req, res, next) => {
   try {
     await deleteAccount(req.user.id, req.body.password, req.body.confirmDeletion);
@@ -84,8 +119,16 @@ router.post("/account/delete", requireAuth, verifyCsrf, async (req, res, next) =
     res.clearCookie(cookieName, cookieOptions());
     res.locals.currentUser = null;
     res.locals.csrfToken = "";
-    res.render("message", { title: "账号已注销", icon: "info", message: "账号已注销", description: "已退出全部登录会话，个人清单已清除。",
-      activePage: "", query: "", actionUrl: "/", actionLabel: "返回首页" });
+    res.render("message", {
+      title: pageTitle("账号已注销"),
+      icon: "info",
+      message: "账号已注销",
+      description: "已退出全部登录会话，个人清单已清除。",
+      activePage: "",
+      query: "",
+      actionUrl: "/",
+      actionLabel: "返回首页"
+    });
   } catch (error) {
     if (error instanceof AccountError) return deletionForm(req, res, error.status, error.message);
     next(error);

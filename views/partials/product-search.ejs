@@ -5,5 +5,8 @@
   <% if (typeof searchCategory === 'string' && searchCategory !== 'all' && searchCategory) { %>
     <input type="hidden" name="category" value="<%= searchCategory %>">
   <% } %>
+  <% if (typeof searchSort === 'string' && (searchSort === 'asc' || searchSort === 'desc')) { %>
+    <input type="hidden" name="sort" value="<%= searchSort %>">
+  <% } %>
   <button type="submit">搜索</button>
 </form>

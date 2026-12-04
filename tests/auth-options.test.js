@@ -27,7 +27,7 @@ test("登录返回地址只允许本站已有页面，管理员权限由路由�
   for (const value of ["https://evil.invalid", "//evil.invalid", "/\\evil.invalid", "/%5cevil.invalid", "/products%0d%0aX-Test:1", "/admin.evil", ["/cart"]]) {
     assert.equal(safeReturnTo(value), "/account");
   }
-  for (const value of ["/", "/cart", "/account", "/products?q=%E6%9D%AF&page=2", "/products/1?category=home#details"]) assert.equal(safeReturnTo(value), value);
+  for (const value of ["/", "/cart", "/account", "/account/addresses", "/account/addresses/new", "/account/delete", "/products?q=%E6%9D%AF&page=2", "/products/1?category=home#details"]) assert.equal(safeReturnTo(value), value);
   assert.equal(safeReturnTo("/products?q=杯"), "/products?q=%E6%9D%AF");
   assert.equal(safeReturnTo("/admin/stats"), "/admin/stats");
 });

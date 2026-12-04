@@ -1,7 +1,5 @@
 <%- include('../partials/header') %>
 <main id="main-content" class="container-xl lab-page cart-page">
-
-
   <div class="cart-heading"><div><h1>我的购物车 <span><%= cart.items.length %> 种 · <%= cart.quantity %> 件</span></h1><p>你的灵感装备已就位。核对清单，准备开启实验。</p></div><a href="/products" class="btn btn-outline-brand">继续选购 <span aria-hidden="true">→</span></a></div>
   <% if (notice) { %><div class="alert alert-success" role="status"><%= notice %></div><% } %>
   <% if (errorMessage) { %><div class="alert alert-danger" role="alert"><strong>操作未完成：</strong><%= errorMessage %></div><% } %>
@@ -12,7 +10,7 @@
       <section class="cart-items" aria-label="购物车商品">
         <% cart.items.forEach(item => { %>
           <article class="cart-item <%= item.available ? '' : 'cart-item-unavailable' %>" aria-labelledby="cart-name-<%= item.id %>">
-            <div class="cart-item-main"><a class="cart-image" href="/products/<%= item.productId %>"><img src="<%= item.image %>" alt="<%= item.name %>" width="112" height="112" data-product-image></a><div class="cart-item-copy"><h2 id="cart-name-<%= item.id %>"><a href="/products/<%= item.productId %>"><%= item.name %></a></h2><% if(item.isFlashSale){ %><span class="cart-flash-badge">闪购 8 折 · 原价 ¥<%= item.originalPrice %></span><% } %><% if(item.flashExpired){ %><p class="cart-warning">闪购已结束，当前为原价。</p><% } %><p class="cart-sku">编号：<%= item.sku %></p><p class="cart-unit">单价 <strong>¥<%= item.price %></strong></p></div></div>
+            <div class="cart-item-main"><a class="cart-image" href="/products/<%= item.productId %>"><img src="<%= item.image %>" alt="<%= item.name %>" width="112" height="112" data-product-image></a><div class="cart-item-copy"><h2 id="cart-name-<%= item.id %>"><a href="/products/<%= item.productId %>"><%= item.name %></a></h2><% if (item.isFlashSale) { %><span class="cart-flash-badge"><% if (item.regularQuantity > 0) { %>闪购 8 折 × <%= item.flashQuantity %> 件（¥<%= item.flashPrice %>），其余 <%= item.regularQuantity %> 件原价<% } else { %>闪购 8 折 · 原价 ¥<%= item.originalPrice %><% } %></span><% } %><% if (item.flashExpired) { %><p class="cart-warning">闪购已结束，当前为原价。</p><% } %><p class="cart-sku">编号：<%= item.sku %></p><p class="cart-unit">单价 <strong>¥<%= item.price %></strong></p></div></div>
             <% if (!item.available) { %><p class="cart-warning"><%= item.reason %>，暂不计入合计。<%= item.canUpdate ? '请减少数量后更新。' : '可删除这件商品。' %></p><% } %>
             <div class="cart-item-actions">
               <form action="/cart/items/<%= item.id %>/quantity" method="post" class="cart-quantity-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><label for="quantity-<%= item.id %>">数量</label><input id="quantity-<%= item.id %>" name="quantity" class="form-control" type="number" min="1" max="<%= Math.max(1, item.maxQuantity) %>" step="1" value="<%= item.quantity %>" required <%= item.canUpdate ? '' : 'disabled' %>><button type="submit" class="btn btn-outline-brand btn-sm" <%= item.canUpdate ? '' : 'disabled' %>>更新</button></form>

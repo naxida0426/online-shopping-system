@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS orders (
   UNIQUE KEY uq_orders_checkout (user_id, checkout_token),
   KEY idx_orders_user_created (user_id, created_at),
   KEY idx_orders_payment_created (payment_status, created_at),
+  KEY idx_orders_payment_paid (payment_status, paid_at),
   KEY idx_orders_expiry (order_status, payment_status, expires_at),
   CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
   CONSTRAINT chk_orders_total CHECK (total_amount >= 0)

@@ -1,8 +1,13 @@
 const { getPool } = require("../config/db");
-const { normalizePage, paginationItems, isValidProductId } = require("../utils/catalog");
+const { normalizePage, paginationItems, isValidProductId, readSortOption } = require("../utils/catalog");
 
 const allowedIcons = new Set(["home", "headphones", "bag", "book", "grid"]);
 const allowedColors = new Set(["sand", "sage", "stone", "peach", "paper", "clay"]);
+const sortClauses = {
+  default: "p.id ASC",
+  asc: "p.price ASC, p.id ASC",
+  desc: "p.price DESC, p.id ASC"
+};
 
 const PAGE_SIZE = 6;
 const productColumns = `p.id, p.sku, p.name, p.description, p.price, p.stock, p.image_path,
@@ -26,8 +31,9 @@ function mapProduct(row) {
   };
 }
 
-async function getProductList({ query = "", category = "all", page = 1 } = {}) {
+async function getProductList({ query = "", category = "all", page = 1, sort = "default" } = {}) {
   const pool = getPool();
+  const normalizedSort = readSortOption({ sort });
   const [categoryRows] = await pool.execute(
     "SELECT slug, name, icon FROM categories WHERE is_active = 1 ORDER BY sort_order, id"
   );
@@ -54,13 +60,15 @@ async function getProductList({ query = "", category = "all", page = 1 } = {}) {
   const requestedPage = normalizePage(page);
   const currentPage = Math.min(requestedPage, totalPages);
   const offset = (currentPage - 1) * PAGE_SIZE;
+  const orderBy = sortClauses[normalizedSort] || sortClauses.default;
   const [rows] = await pool.execute(
-    `SELECT ${productColumns} ${fromAndWhere} ORDER BY p.id LIMIT ? OFFSET ?`,
+    `SELECT ${productColumns} ${fromAndWhere} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
     [...params, String(PAGE_SIZE), String(offset)]
   );
   return {
     categories,
     category: selectedCategory,
+    sort: normalizedSort,
     invalidCategory: selectedCategory !== category,
     products: rows.map(mapProduct),
     pagination: {
@@ -83,14 +91,18 @@ async function getProductById(id) {
   return rows.length ? mapProduct(rows[0]) : null;
 }
 
-// 保留第 2 天的调用接口，首页与完整列表共享查询和可见性规则。
 const getHomeCatalog = getProductList;
-async function getRandomProduct(excludeId){
-  const exclude=['string','number'].includes(typeof excludeId)&&isValidProductId(excludeId)?Number(excludeId):null;
-  const[rows]=await getPool().execute(`SELECT ${productColumns} FROM products p JOIN categories c ON c.id=p.category_id
-    WHERE ${visibleProduct} AND p.stock>0 ${exclude?'AND p.id<>?':''} ORDER BY RAND() LIMIT 1`,exclude?[exclude]:[]);
-  if(rows.length)return mapProduct(rows[0]);
-  const current=exclude?await getProductById(exclude):null;
-  return current?.stock>0?current:null;
+
+async function getRandomProduct(excludeId) {
+  const exclude = ["string", "number"].includes(typeof excludeId) && isValidProductId(excludeId) ? Number(excludeId) : null;
+  const [rows] = await getPool().execute(
+    `SELECT ${productColumns} FROM products p JOIN categories c ON c.id = p.category_id
+     WHERE ${visibleProduct} AND p.stock > 0 ${exclude ? "AND p.id <> ?" : ""} ORDER BY RAND() LIMIT 1`,
+    exclude ? [exclude] : []
+  );
+  if (rows.length) return mapProduct(rows[0]);
+  const current = exclude ? await getProductById(exclude) : null;
+  return current?.stock > 0 ? current : null;
 }
+
 module.exports = { getHomeCatalog, getProductList, getProductById, getRandomProduct };

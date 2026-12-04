@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { readBrowseOptions, catalogUrl, productUrl, isValidProductId, paginationItems } = require("../utils/catalog");
+const { readBrowseOptions, readSortOption, catalogUrl, productUrl, isValidProductId, paginationItems } = require("../utils/catalog");
 
 test("筛选参数拒绝数组和非整数页码，并限制关键词长度", () => {
   assert.deepEqual(readBrowseOptions({ q: ["a", "b"], category: ["home"], page: ["2", "3"] }), { query: "", category: "all", page: 1 });
@@ -33,4 +33,12 @@ test("大量页码只生成有限导航并显示省略号", () => {
   const items = paginationItems(500, 1000);
   assert.deepEqual(items, [1, null, 498, 499, 500, 501, 502, null, 1000]);
   assert.deepEqual(paginationItems(1, 2), [1, 2]);
+});
+
+test("价格排序参数只接受 asc/desc，链接正确保留排序条件", () => {
+  assert.equal(readSortOption({ sort: "asc" }), "asc");
+  assert.equal(readSortOption({ sort: "desc" }), "desc");
+  for (const sort of ["", "price", ["asc"], "DESC", undefined]) assert.equal(readSortOption({ sort }), "default");
+  assert.equal(catalogUrl("耳机", "digital", 2, "asc"), "/products?q=%E8%80%B3%E6%9C%BA&category=digital&sort=asc&page=2");
+  assert.equal(productUrl(5, "耳机", "digital", 1, "desc"), "/products/5?q=%E8%80%B3%E6%9C%BA&category=digital&sort=desc");
 });

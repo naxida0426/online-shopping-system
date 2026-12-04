@@ -39,8 +39,14 @@ async function checkDatabase() {
       error.code = "DB_SCHEMA_MISSING";
       throw error;
     }
-    const [promotionColumns]=await connection.execute("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='cart_items' AND column_name='flash_offer_id'");
-    if(!promotionColumns.length){const error=new Error('促销表结构需要升级。');error.code='DB_SCHEMA_MISSING';throw error;}
+    const [promotionColumns] = await connection.execute(
+      "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cart_items' AND column_name IN ('flash_offer_id', 'flash_quantity')"
+    );
+    if (promotionColumns.length !== 2) {
+      const error = new Error("促销表结构需要升级。");
+      error.code = "DB_SCHEMA_MISSING";
+      throw error;
+    }
     return { connected: true, tables: requiredTables.length };
   } finally {
     connection.release();

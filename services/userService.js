@@ -42,7 +42,7 @@ async function registerUser(input) {
         await connection.commit();
         return result.insertId;
       } catch (error) {
-        await connection.rollback();
+        await connection.rollback().catch(() => {});
         if (attempt < 2 && ["ER_LOCK_DEADLOCK", "ER_LOCK_WAIT_TIMEOUT"].includes(error.code)) continue;
         throw error;
       }

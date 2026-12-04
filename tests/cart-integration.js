@@ -17,10 +17,10 @@ module.exports = async function verifyCart(t, { pool, base }) {
   async function client(username) {
     let cookie = "";
     let token = "";
-    async function request(path, fields) {
+    async function request(path, fields, extraHeaders = {}) {
       const response = await fetch(`${base}${path}`, {
         redirect: "manual", method: fields ? "POST" : "GET",
-        headers: { Cookie: cookie, ...(fields ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
+        headers: { Cookie: cookie, ...(fields ? { "Content-Type": "application/x-www-form-urlencoded" } : {}), ...extraHeaders },
         ...(fields ? { body: new URLSearchParams(fields) } : {})
       });
       for (const value of response.headers.getSetCookie()) {
@@ -34,7 +34,7 @@ module.exports = async function verifyCart(t, { pool, base }) {
       if (match) token = match[1];
       return { status: response.status, headers: response.headers, body };
     }
-    const api = { request, post: (path, fields = {}) => request(path, { _csrf: token, ...fields }), logout: () => request("/logout", { _csrf: token }) };
+    const api = { request, post: (path, fields = {}, extraHeaders = {}) => request(path, { _csrf: token, ...fields }, extraHeaders), logout: () => request("/logout", { _csrf: token }) };
     if (username) {
       await request("/login");
       assert.equal((await api.post("/login", { identifier: username, password })).status, 303);
@@ -223,6 +223,23 @@ module.exports = async function verifyCart(t, { pool, base }) {
       const child = spawnSync(process.execPath, ["-e", script], { cwd: require("node:path").join(__dirname, ".."), env: { ...process.env, TEST_CART_USER: String(users[0]) }, encoding: "utf8", timeout: 15000 });
       assert.equal(child.status, 0);
       assert.deepEqual(JSON.parse(child.stdout.trim()), { total: "0.22", quantity: 2 });
+    });
+    await t.test("购物车支持 JSON 响应，单请求完成读写并返回明确鉴权与 CSRF 状态", async () => {
+      const guestJson = await fetch(`${base}/cart`, { headers: { Accept: "application/json" }, redirect: "manual" });
+      assert.equal(guestJson.status, 401);
+      assert.equal((await guestJson.json()).code, "AUTH_REQUIRED");
+      const badCsrf = await alice.request("/cart/items", { productId: products[0], quantity: 1 }, { Accept: "application/json" });
+      assert.equal(badCsrf.status, 403);
+      assert.equal(JSON.parse(badCsrf.body).code, "CSRF_INVALID");
+      const getJson = await alice.request("/cart", undefined, { Accept: "application/json" });
+      assert.equal(getJson.status, 200);
+      assert.equal(JSON.parse(getJson.body).cart.quantity, 2);
+      const updated = await alice.post(`/cart/items/${itemId}/quantity`, { quantity: 3 }, { Accept: "application/json" });
+      assert.equal(updated.status, 200);
+      assert.equal(JSON.parse(updated.body).cart.quantity, 3);
+      const restored = await alice.post(`/cart/items/${itemId}/quantity`, { quantity: 2 }, { Accept: "application/json" });
+      assert.equal(restored.status, 200);
+      assert.equal(JSON.parse(restored.body).cart.quantity, 2);
     });
     await t.test("缺货条目可删除，删除后为空清单且没有创建订单", async () => {
       await pool.execute("UPDATE products SET stock = 0 WHERE id = ?", [products[0]]);

@@ -16,7 +16,12 @@ test("未配置数据库时返回 503，保留静态资源和说明页，绝不�
     const health = await fetch(`${base}/health/db`);
     assert.equal(health.status, 503);
     assert.equal((await health.json()).status, "unavailable");
-    assert.equal((await fetch(`${base}/css/style.css`)).status, 200);
+    const css = await fetch(`${base}/css/vibe-lab.css`);
+    assert.equal(css.status, 200);
+    assert.equal(home.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(home.headers.get("x-frame-options"), "DENY");
+    assert.ok(home.headers.get("content-security-policy")?.includes("script-src 'self'"));
+    assert.ok(!html.includes("cdn.tailwindcss.com"));
     assert.equal((await fetch(`${base}/login`)).status, 503);
     assert.equal((await fetch(`${base}/register`)).status, 503);
     assert.equal((await fetch(`${base}/products`)).status, 503);

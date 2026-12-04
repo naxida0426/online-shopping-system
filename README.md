@@ -26,7 +26,7 @@
 
 - 服务端：Node.js、Express 5、EJS
 - 数据库：MySQL 8、mysql2、InnoDB 事务
-- 前端：Tailwind CDN、Bootstrap 5 布局与弹窗、原生 JavaScript、Chart.js
+- 前端：原生 CSS（`vibe-lab.css` / `cart-drawer.css`）、Bootstrap 5 布局与弹窗、原生 JavaScript、Chart.js
 - 账户：express-session、MySQL 会话存储、bcryptjs、CSRF 校验
 - 邮件：Nodemailer
 

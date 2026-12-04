@@ -1,101 +1,212 @@
-// Existing EJS responses are the source of truth; no new API or business rules.
-function prepareProductImages(root = document) {
-  root.querySelectorAll('img[data-product-image]').forEach(image => {
-    if (image.dataset.fallbackReady) return;
-    image.dataset.fallbackReady = 'true';
-    const fallback = () => { if (image.getAttribute('src') !== '/images/product-placeholder.svg') image.src = '/images/product-placeholder.svg'; };
-    image.addEventListener('error', fallback);
-    if (image.complete && !image.naturalWidth) fallback();
-  });
-}
-prepareProductImages();
+// 服务端 SQL 筛选、排序与分页作为唯一真相来源，前端通过局部片段接口按需无刷新更新。
 (() => {
-  const results = document.getElementById('products');
-  const grid = document.querySelector('[data-product-grid]');
+  const results = document.getElementById("products");
+  const grid = results?.querySelector("[data-product-grid]");
   if (!results || !grid) return;
-  const categories = document.querySelector('.category-list');
-  const status = results.querySelector('[data-catalog-status]');
-  const search = document.getElementById('site-search');
-  const sort = document.getElementById('price-sort');
-  let selected = new URL(location.href).searchParams.get('category') || 'all';
-  let keyword = search.value;
-  let ready = false;
-  let loadPromise;
-  const originals = new Map();
-  grid.querySelectorAll('[data-product-id]').forEach(card => originals.set(card.dataset.productId,card));
-  function apply() {
-    const term = keyword.trim().toLocaleLowerCase();
-    const cards = [...originals.values()];
-    if (sort.value !== 'default') cards.sort((a,b) => (Number(a.dataset.price) - Number(b.dataset.price)) * (sort.value === 'asc' ? 1 : -1));
-    let count = 0;
-    cards.forEach(card => {
-      const show = (selected === 'all' || card.dataset.categoryId === selected) && (!term || card.dataset.search.toLocaleLowerCase().includes(term));
-      card.hidden = !show; if (show) count++; grid.append(card);
-      const updateLink = link => {
-        const url = new URL(link.href); url.search = '';
-        if (keyword.trim()) url.searchParams.set('q',keyword.trim());
-        if (selected !== 'all') url.searchParams.set('category',selected);
-        link.href = url.pathname + url.search;
-      };
-      card.querySelectorAll('a[href^="/products/"]').forEach(updateLink);
-      document.getElementById('product-'+card.dataset.productId)?.querySelectorAll('a[href^="/products/"]').forEach(updateLink);
-    });
-    categories.querySelectorAll('[data-category]').forEach(link => { const active = link.dataset.category === selected; link.classList.toggle('is-active', active); if (active) link.setAttribute('aria-current','true'); else link.removeAttribute('aria-current'); });
-    results.querySelector('[data-catalog-empty]').hidden = count > 0;
-    status.hidden = true;
-    status.replaceChildren();
-    results.querySelector('[data-catalog-count]').textContent = `${count} 件`;
-    search.value = keyword;
+
+  const controls = document.querySelector(".catalog-controls");
+  const categories = controls?.querySelector(".category-list");
+  const searchForm = controls?.querySelector('form[role="search"]');
+  const searchInput = searchForm?.querySelector('[name="q"]') || document.getElementById("site-search");
+  const sortSelect = document.getElementById("price-sort");
+  const basePath = location.pathname === "/" ? "/" : "/products";
+
+  let state = readStateFromUrl(new URL(location.href));
+  let controller = null;
+  let searchDelay;
+
+  function readStateFromUrl(url) {
+    const sortValue = url.searchParams.get("sort");
+    const rawPage = Number.parseInt(url.searchParams.get("page") || "1", 10);
+    return {
+      query: (url.searchParams.get("q") || "").trim().slice(0, 100),
+      category: url.searchParams.get("category") || "all",
+      sort: sortValue === "asc" || sortValue === "desc" ? sortValue : "default",
+      page: Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1
+    };
   }
-  function saveUrl() {
-    const url = new URL(location.href); url.search = ''; if (keyword.trim()) url.searchParams.set('q', keyword.trim()); if (selected !== 'all') url.searchParams.set('category', selected); if (sort.value !== 'default') url.searchParams.set('sort', sort.value); history.replaceState(null, '', url);
+
+  function buildParams(nextState, { includeBase = false } = {}) {
+    const params = new URLSearchParams();
+    if (nextState.query) params.set("q", nextState.query);
+    if (nextState.category && nextState.category !== "all") params.set("category", nextState.category);
+    if (nextState.sort === "asc" || nextState.sort === "desc") params.set("sort", nextState.sort);
+    if (nextState.page > 1) params.set("page", String(nextState.page));
+    if (includeBase) params.set("base", basePath);
+    return params;
   }
-  async function loadAll() {
-    if (ready) return true;
-    if (loadPromise) return loadPromise;
-    loadPromise = (async () => {
-      results.setAttribute('aria-busy', 'true');
-      status.hidden = true;
-      try {
-        const fresh = new Map(); const previews = new Map(); let pages = 1;
-        for (let page = 1; page <= pages; page++) {
-          const response = await fetch(`/products?page=${page}`, {headers:{Accept:'text/html'}});
-          if (!response.ok) throw new Error('加载失败');
-          const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-          const nextGrid = doc.querySelector('[data-product-grid]');
-          if (!nextGrid) throw new Error('商品响应无效');
-          pages = Number(nextGrid.dataset.pages);
-          if (!Number.isSafeInteger(pages) || pages < 1) throw new Error('分页信息无效');
-          nextGrid.querySelectorAll('[data-product-id]').forEach(card => fresh.set(card.dataset.productId, document.importNode(card,true)));
-          doc.querySelectorAll('[data-previews]>.modal').forEach(modal => previews.set(modal.id, document.importNode(modal,true)));
+
+  function syncControls(nextState) {
+    if (searchInput && document.activeElement !== searchInput) {
+      searchInput.value = nextState.query;
+    }
+    if (sortSelect) sortSelect.value = nextState.sort;
+
+    if (searchForm) {
+      const updateHidden = (name, value, keep) => {
+        let field = searchForm.querySelector(`input[type="hidden"][name="${name}"]`);
+        if (keep) {
+          if (!field) {
+            field = document.createElement("input");
+            field.type = "hidden";
+            field.name = name;
+            searchForm.append(field);
+          }
+          field.value = value;
+        } else if (field) {
+          field.remove();
         }
-        originals.clear(); fresh.forEach((card,id) => originals.set(id,card));
-        grid.replaceChildren(...fresh.values());
-        results.querySelector('[data-previews]').replaceChildren(...previews.values());
-        results.querySelector('.catalog-pagination')?.setAttribute('hidden','');
-        ready = true; grid.dataset.catalogReady = 'true'; prepareProductImages(results); apply(); return true;
-      } catch {
-        status.hidden = false;
-        status.replaceChildren(document.createTextNode('完整仓库加载失败，仍可使用原有分页和搜索。 '));
-        const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'text-action'; retry.textContent = '重试加载'; retry.addEventListener('click',loadAll); status.append(retry); return false;
-      } finally { results.removeAttribute('aria-busy'); loadPromise = null; }
-    })();
-    return loadPromise;
+      };
+      updateHidden("category", nextState.category, nextState.category !== "all");
+      updateHidden("sort", nextState.sort, nextState.sort === "asc" || nextState.sort === "desc");
+    }
+
+    categories?.querySelectorAll("[data-category]").forEach(link => {
+      const active = link.dataset.category === nextState.category;
+      link.classList.toggle("is-active", active);
+      if (active) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+      const params = buildParams({ ...nextState, category: link.dataset.category, page: 1 });
+      link.href = `${basePath}${params.size ? `?${params}` : ""}`;
+    });
   }
-  document.addEventListener('click', async event => {
-    const link = event.target.closest('[data-category],[data-header-category]');
-    if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault(); if (!await loadAll()) { location.href = link.href; return; }
-    selected = link.dataset.category || link.dataset.headerCategory; apply(); saveUrl();
-    categories.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+
+  function closeOpenModals() {
+    document.querySelectorAll(".modal.show").forEach(modal => {
+      const instance = window.bootstrap?.Modal?.getInstance(modal);
+      if (instance) instance.hide();
+    });
+  }
+
+  function showLoadError(onRetry) {
+    const status = results.querySelector("[data-catalog-status]");
+    if (!status) return;
+    status.hidden = false;
+    status.replaceChildren(document.createTextNode("商品列表加载失败，请重试或直接刷新页面。 "));
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "text-action";
+    retry.textContent = "重试加载";
+    retry.addEventListener("click", onRetry);
+    status.append(retry);
+  }
+
+  async function loadCatalog(nextState, { historyMode = "push", scrollToControls = false } = {}) {
+    if (controller) controller.abort();
+    controller = new AbortController();
+    const signal = controller.signal;
+
+    state = { ...nextState };
+    syncControls(state);
+    results.setAttribute("aria-busy", "true");
+
+    try {
+      const queryParams = buildParams(state, { includeBase: true });
+      const response = await fetch(`/products/partial?${queryParams}`, {
+        headers: { Accept: "text/html" },
+        cache: "no-store",
+        signal
+      });
+      if (!response.ok) throw new Error("目录加载失败");
+      const html = await response.text();
+      if (signal.aborted) return false;
+
+      const parsed = new DOMParser().parseFromString(`<section>${html}</section>`, "text/html");
+      const fragmentRoot = parsed.body.firstElementChild;
+      const nextGrid = fragmentRoot?.querySelector("[data-product-grid]");
+      if (!fragmentRoot || !nextGrid) throw new Error("商品响应无效");
+
+      closeOpenModals();
+      const fragment = document.createDocumentFragment();
+      while (fragmentRoot.firstChild) fragment.append(document.importNode(fragmentRoot.firstChild, true));
+      results.replaceChildren(fragment);
+      if (typeof window.prepareProductImages === "function") window.prepareProductImages(results);
+
+      const resolvedPage = Number.parseInt(nextGrid.dataset.page || "1", 10);
+      if (Number.isSafeInteger(resolvedPage) && resolvedPage > 0) state.page = resolvedPage;
+
+      const archiveBadge = document.querySelector(".archive-number");
+      if (archiveBadge && nextGrid.dataset.total) {
+        archiveBadge.textContent = String(nextGrid.dataset.total).padStart(3, "0");
+      }
+
+      if (historyMode !== "none") {
+        const pageParams = buildParams(state);
+        const nextUrl = `${basePath}${pageParams.size ? `?${pageParams}` : ""}`;
+        if (historyMode === "replace") history.replaceState(null, "", nextUrl);
+        else history.pushState(null, "", nextUrl);
+      }
+
+      if (scrollToControls && controls) {
+        controls.scrollIntoView({
+          block: "start",
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+        });
+      }
+      return true;
+    } catch (error) {
+      if (error.name === "AbortError") return false;
+      showLoadError(() => loadCatalog(state, { historyMode: "none" }));
+      return false;
+    } finally {
+      if (controller?.signal === signal) {
+        results.removeAttribute("aria-busy");
+        controller = null;
+      }
+    }
+  }
+
+  document.addEventListener("click", async event => {
+    const categoryLink = event.target.closest("[data-category],[data-header-category]");
+    if (categoryLink && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      const targetCategory = categoryLink.dataset.category || categoryLink.dataset.headerCategory || "all";
+      const ok = await loadCatalog(
+        { ...state, query: (searchInput?.value || "").trim().slice(0, 100), category: targetCategory, page: 1 },
+        { historyMode: "push", scrollToControls: true }
+      );
+      if (!ok && !controller) location.href = categoryLink.href;
+      return;
+    }
+
+    const pageLink = event.target.closest(".catalog-pagination a[data-page]");
+    if (pageLink && results.contains(pageLink) && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      const targetPage = Number.parseInt(pageLink.dataset.page || "1", 10);
+      const ok = await loadCatalog(
+        { ...state, query: (searchInput?.value || "").trim().slice(0, 100), page: Number.isSafeInteger(targetPage) && targetPage > 0 ? targetPage : 1 },
+        { historyMode: "push", scrollToControls: true }
+      );
+      if (!ok && !controller) location.href = pageLink.href;
+    }
   });
-  document.querySelectorAll('form[role=search]').forEach(form => {
-    form.addEventListener('submit', event => { if (!ready) return; event.preventDefault(); keyword = form.querySelector('[name=q]').value; apply(); saveUrl(); });
-    const input = form.querySelector('[name=q]'); let delay;
-    input.addEventListener('input', () => { if (!ready) return; clearTimeout(delay); delay = setTimeout(() => { keyword = input.value; apply(); saveUrl(); },160); });
+
+  if (searchForm && searchInput) {
+    searchForm.addEventListener("submit", event => {
+      event.preventDefault();
+      clearTimeout(searchDelay);
+      loadCatalog({ ...state, query: searchInput.value.trim().slice(0, 100), page: 1 }, { historyMode: "push" });
+    });
+    searchInput.addEventListener("input", () => {
+      clearTimeout(searchDelay);
+      searchDelay = setTimeout(() => {
+        loadCatalog({ ...state, query: searchInput.value.trim().slice(0, 100), page: 1 }, { historyMode: "replace" });
+      }, 220);
+    });
+  }
+
+  sortSelect?.addEventListener("change", () => {
+    const nextSort = sortSelect.value === "asc" || sortSelect.value === "desc" ? sortSelect.value : "default";
+    loadCatalog(
+      { ...state, query: (searchInput?.value || "").trim().slice(0, 100), sort: nextSort, page: 1 },
+      { historyMode: "push" }
+    );
   });
-  sort.addEventListener('change',async () => { if (await loadAll()) { apply(); saveUrl(); } });
-  const initialSort = new URL(location.href).searchParams.get('sort'); if (['asc','desc'].includes(initialSort)) sort.value = initialSort;
-  window.addEventListener('popstate', () => { const params = new URL(location.href).searchParams; selected = params.get('category') || 'all'; keyword = params.get('q') || ''; sort.value = ['asc','desc'].includes(params.get('sort')) ? params.get('sort') : 'default'; if (ready) apply(); });
-  loadAll();
+
+  window.addEventListener("popstate", () => {
+    const urlState = readStateFromUrl(new URL(location.href));
+    loadCatalog(urlState, { historyMode: "none" });
+  });
+
+  syncControls(state);
 })();

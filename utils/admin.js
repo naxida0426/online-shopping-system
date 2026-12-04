@@ -1,5 +1,5 @@
 const { createHash } = require("node:crypto");
-const { OrderError } = require("../services/orderService");
+const { OrderError } = require("./order-error");
 const { normalizePage } = require("./catalog");
 function productInput(body = {}) {
   const text = key => typeof body[key] === "string" ? body[key].trim() : "";

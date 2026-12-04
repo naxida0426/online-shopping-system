@@ -153,6 +153,23 @@ module.exports = async function verifyCatalog(t, { pool, base }) {
       }
     });
 
+    await t.test("服务端价格排序与局部片段接口按全量结果正确分页", async () => {
+      await pool.execute("UPDATE products SET price = '99.00' WHERE id = ?", [ids[1]]);
+      await pool.execute("UPDATE products SET price = '1.50' WHERE id = ?", [ids[6]]);
+      const asc = await getProductList({ category: slug, sort: "asc", page: 1 });
+      const desc = await getProductList({ category: slug, sort: "desc", page: 1 });
+      assert.equal(asc.products[0].id, ids[6]);
+      assert.equal(desc.products[0].id, ids[1]);
+      const partial = await fetch(`${base}/products/partial?category=${slug}&sort=asc&base=/`);
+      assert.equal(partial.status, 200);
+      assert.equal(partial.headers.get("cache-control"), "no-store");
+      const html = await partial.text();
+      assert.ok(html.includes('data-product-grid'));
+      assert.ok(!html.includes("<!DOCTYPE html>"));
+      assert.ok(html.indexOf(`data-product-id="${ids[6]}"`) < html.indexOf(`data-product-id="${ids[0]}"`));
+      await pool.execute("UPDATE products SET price = '12.34' WHERE id IN (?, ?)", [ids[1], ids[6]]);
+    });
+
     await t.test("空分类和无结果搜索提供提示，不出现错误分页", async () => {
       await pool.execute("UPDATE products SET status = 'inactive' WHERE category_id = ?", [categoryId]);
       const empty = await getProductList({ category: slug });

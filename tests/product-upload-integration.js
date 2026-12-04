@@ -56,6 +56,10 @@ module.exports = async function verifyProductUploads(t, { pool, base, staff, ali
       assert.ok(saved.imagePath.endsWith('.png'));
       assert.equal((await fetch(base + originalImage)).status, 200);
       assert.deepEqual(await fs.readFile(path.join(directory, path.basename(saved.imagePath))), png);
+      const paddedJpeg = Buffer.concat([jpeg, Buffer.from([0x00, 0x00])]);
+      assert.equal((await staff.post(`/admin/products/${productId}`, form({ version: saved.version }, paddedJpeg, '带尾填充.jpg', 'image/jpeg'))).status, 303);
+      const afterPadded = await admin.getProduct(adminId, productId);
+      assert.ok(afterPadded.imagePath.endsWith('.jpg'));
     });
     await t.test('上传必须有管理员权限和有效 CSRF，拒绝超大、伪装及多图文件', async () => {
       const existing = await files();

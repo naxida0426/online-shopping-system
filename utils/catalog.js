@@ -4,6 +4,10 @@ function normalizePage(value) {
   return Number.isSafeInteger(page) && page > 0 ? page : 1;
 }
 
+function readSortOption(input = {}) {
+  return typeof input.sort === "string" && ["asc", "desc"].includes(input.sort) ? input.sort : "default";
+}
+
 function readBrowseOptions(input = {}) {
   return {
     query: typeof input.q === "string" ? input.q.trim().slice(0, 100) : "",
@@ -12,20 +16,21 @@ function readBrowseOptions(input = {}) {
   };
 }
 
-function browseParams({ query = "", category = "all", page = 1 } = {}) {
+function browseParams({ query = "", category = "all", page = 1, sort = "default" } = {}) {
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   if (category !== "all") params.set("category", category);
+  if (sort === "asc" || sort === "desc") params.set("sort", sort);
   if (normalizePage(page) > 1) params.set("page", String(normalizePage(page)));
   return params.size ? `?${params}` : "";
 }
 
-function catalogUrl(query = "", category = "all", page = 1) {
-  return `/products${browseParams({ query, category, page })}`;
+function catalogUrl(query = "", category = "all", page = 1, sort = "default") {
+  return `/products${browseParams({ query, category, page, sort })}`;
 }
 
-function productUrl(id, query = "", category = "all", page = 1) {
-  return `/products/${encodeURIComponent(id)}${browseParams({ query, category, page })}`;
+function productUrl(id, query = "", category = "all", page = 1, sort = "default") {
+  return `/products/${encodeURIComponent(id)}${browseParams({ query, category, page, sort })}`;
 }
 
 function isValidProductId(value) {
@@ -45,4 +50,4 @@ function paginationItems(page, totalPages) {
   return items;
 }
 
-module.exports = { normalizePage, readBrowseOptions, catalogUrl, productUrl, isValidProductId, paginationItems };
+module.exports = { normalizePage, readSortOption, readBrowseOptions, browseParams, catalogUrl, productUrl, isValidProductId, paginationItems };

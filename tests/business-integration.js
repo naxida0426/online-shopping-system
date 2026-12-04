@@ -133,6 +133,7 @@ module.exports=async function verifyBusiness(t,{pool,base}){
    const emptyStatsPage=await staff.request('/admin/stats?start=2090-01-01&end=2090-01-03');
    assert.ok(emptyStatsPage.body.includes('该区间暂无支付记录'));assert.ok(!emptyStatsPage.body.includes('id="sales-chart"'));assert.ok(!emptyStatsPage.body.includes('<caption>支付日期明细</caption>'));
    assert.equal((await staff.request('/admin/stats?start=2050-02-30&end=2050-03-01')).status,422);assert.equal((await staff.request('/admin/stats?start=2090-01-01&end=2090-01-01')).status,200);
+   const badStatsData=await staff.request('/admin/stats/data?start=2050-02-30&end=2050-03-01');assert.equal(badStatsData.status,422);assert.ok(JSON.parse(badStatsData.body).message);
   });
   await t.test('全部订单历史可分页和筛选，参数注入不扩大结果集，返回保留条件',async()=>{
    for(let i=0;i<21;i++)await makeOrder(users[0],[[1,1]]);

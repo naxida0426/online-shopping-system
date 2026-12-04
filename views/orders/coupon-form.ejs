@@ -1,5 +1,5 @@
 <% if(order.couponCode){ %>
-  <p class="applied-coupon">已使用兑换码 <strong class="mono"><%= order.couponCode %></strong></p>
+  <p class="applied-coupon" data-applied-coupon="<%= order.couponCode %>">已使用兑换码 <strong class="mono"><%= order.couponCode %></strong></p>
 <% }else if(order.canPay){ %>
   <form action="<%= orderUrl(order.id,browse,'coupon') %>" method="post" class="payment-coupon-form">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">

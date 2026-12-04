@@ -11,7 +11,9 @@
     label.textContent = `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
     if (seconds === 0) {
       clearInterval(timer);
-      document.querySelectorAll('form[action*="/pay"] button').forEach(button => { button.disabled = true; });
+      document.querySelectorAll('form[action*="/pay"] button, form[action*="/coupon"] button').forEach(button => {
+        button.disabled = true;
+      });
       element.setAttribute("role", "status");
       element.replaceChildren(document.createTextNode("支付时间已到，请刷新查看订单关闭结果。"));
       const link = document.createElement("a");

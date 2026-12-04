@@ -1,89 +1,280 @@
+function prepareProductImages(root = document) {
+  root.querySelectorAll("img[data-product-image]").forEach(image => {
+    if (image.dataset.fallbackReady) return;
+    image.dataset.fallbackReady = "true";
+    const fallback = () => {
+      if (image.getAttribute("src") !== "/images/product-placeholder.svg") {
+        image.src = "/images/product-placeholder.svg";
+      }
+    };
+    image.addEventListener("error", fallback);
+    if (image.complete && !image.naturalWidth) fallback();
+  });
+}
+
+window.prepareProductImages = prepareProductImages;
+prepareProductImages();
+
 (() => {
-  const toast = document.getElementById('lab-toast');
+  const toast = document.getElementById("lab-toast");
   let toastTimer;
-  const tell = message => { if (!toast) return; toast.textContent = message; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 4000); };
-  let code='';
-  const drawForm=document.querySelector('[data-draw-coupon-form]');
-  drawForm?.addEventListener('submit',async event=>{
-    event.preventDefault();const button=drawForm.querySelector('button');if(button.disabled)return;button.disabled=true;
-    const feedback=document.querySelector('[data-draw-feedback]');feedback.textContent='正在抽取…';
-    try{
-      const response=await fetch(drawForm.action,{method:'POST',headers:{Accept:'application/json'},body:new URLSearchParams(new FormData(drawForm))});
-      if(response.redirected && new URL(response.url).pathname==='/login'){location.href='/login?next=%2F';return;}
-      if(!response.ok || !response.headers.get('content-type')?.includes('application/json'))throw Error('抽取失败，请刷新后重试。');
-      const coupon=await response.json();code=coupon.code;
-      document.querySelector('[data-coupon-output]').textContent=code;
-      document.querySelector('[data-copy-coupon]').disabled=false;
-      feedback.textContent=coupon.redeemedAt?'今日兑换码已使用。':`已抽中 ¥${coupon.amount}，可在支付页抵扣。`;
-      button.textContent='今日已领取';
-      try{sessionStorage.setItem('vibe-demo-coupon',code);}catch{}
-    }catch(error){feedback.textContent=error.message;button.disabled=false;}
+  const tell = message => {
+    if (!toast) return;
+    toast.textContent = message;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast.hidden = true;
+    }, 4000);
+  };
+
+  // 按当前登录用户隔离本地临时缓存的兑换码，避免同标签页切换账号串码。
+  const userId = document.body?.dataset.userId || "";
+  const couponStorageKey = userId ? `vibe-coupon:${userId}` : "";
+  try {
+    sessionStorage.removeItem("vibe-demo-coupon");
+  } catch {}
+
+  const saveCouponDraft = value => {
+    if (!couponStorageKey) return;
+    try {
+      sessionStorage.setItem(couponStorageKey, value);
+    } catch {}
+  };
+  const clearCouponDraft = () => {
+    if (!couponStorageKey) return;
+    try {
+      sessionStorage.removeItem(couponStorageKey);
+    } catch {}
+  };
+
+  async function copyText(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const helper = document.createElement("textarea");
+    helper.value = text;
+    helper.setAttribute("readonly", "");
+    helper.style.position = "fixed";
+    helper.style.top = "-9999px";
+    document.body.append(helper);
+    helper.select();
+    const ok = document.execCommand && document.execCommand("copy");
+    helper.remove();
+    if (!ok) throw new Error("copy failed");
+  }
+
+  const couponOutput = document.querySelector("[data-coupon-output]");
+  let code = couponOutput?.dataset.couponCode || "";
+  if (code) {
+    if (couponOutput.dataset.couponRedeemed === "true") clearCouponDraft();
+    else saveCouponDraft(code);
+  }
+
+  const appliedCoupon = document.querySelector("[data-applied-coupon]");
+  if (appliedCoupon) clearCouponDraft();
+
+  const drawForm = document.querySelector("[data-draw-coupon-form]");
+  drawForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = drawForm.querySelector("button");
+    if (button.disabled) return;
+    button.disabled = true;
+    const feedback = document.querySelector("[data-draw-feedback]");
+    if (feedback) feedback.textContent = "正在抽取…";
+    try {
+      const response = await fetch(drawForm.action, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body: new URLSearchParams(new FormData(drawForm))
+      });
+      const isJson = response.headers.get("content-type")?.includes("application/json");
+      if (response.status === 401 && isJson) {
+        const data = await response.json();
+        location.href = data.loginUrl || "/login?next=%2F";
+        return;
+      }
+      if (response.redirected && new URL(response.url).pathname === "/login") {
+        location.href = "/login?next=%2F";
+        return;
+      }
+      if (!isJson) throw new Error("抽取失败，请刷新后重试。");
+      const coupon = await response.json();
+      if (!response.ok) throw new Error(coupon.message || "抽取失败，请刷新后重试。");
+      code = coupon.code;
+      if (couponOutput) {
+        couponOutput.textContent = code;
+        couponOutput.dataset.couponCode = code;
+      }
+      const copyButton = document.querySelector("[data-copy-coupon]");
+      if (copyButton) copyButton.disabled = false;
+      if (feedback) {
+        feedback.textContent = coupon.redeemedAt ? "今日兑换码已使用。" : `已抽中 ¥${coupon.amount}，可在支付页抵扣。`;
+      }
+      button.textContent = "今日已领取";
+      if (coupon.redeemedAt) clearCouponDraft();
+      else saveCouponDraft(code);
+    } catch (error) {
+      if (feedback) feedback.textContent = error.message;
+      button.disabled = false;
+    }
   });
-  document.querySelector('[data-copy-coupon]')?.addEventListener('click',async()=>{
-    try{await navigator.clipboard.writeText(code);tell('兑换码已复制。');}catch{tell('请选中兑换码手动复制。');}
+
+  document.querySelector("[data-copy-coupon]")?.addEventListener("click", async () => {
+    if (!code) return;
+    try {
+      await copyText(code);
+      tell("兑换码已复制。");
+    } catch {
+      tell("请选中兑换码手动复制。");
+    }
   });
-  const coupon=document.getElementById('payment-coupon');
-  if(coupon){try{const saved=sessionStorage.getItem('vibe-demo-coupon');if(/^VIBE-[A-F0-9]{20}$/.test(saved||''))coupon.value=saved;}catch{}}
+
+  const couponInput = document.getElementById("payment-coupon");
+  if (couponInput && couponStorageKey) {
+    try {
+      const saved = sessionStorage.getItem(couponStorageKey);
+      if (/^VIBE-[A-F0-9]{20}$/.test(saved || "")) couponInput.value = saved;
+    } catch {}
+  }
+
   let featuredRequest;
-  function refreshFeatured(){
-    if(featuredRequest)return featuredRequest;
-    const current=document.querySelector('.hero-product');
-    if(!current?.dataset.featuredId)return Promise.resolve();
-    current.setAttribute('aria-busy','true');
-    featuredRequest=(async()=>{
-      try{
-        const response=await fetch('/promotions/featured?exclude='+encodeURIComponent(current.dataset.featuredId),{headers:{Accept:'text/html'},cache:'no-store'});
-        if(!response.ok)throw Error('featured refresh failed');
-        const doc=new DOMParser().parseFromString(await response.text(),'text/html'),next=doc.querySelector('.hero-product');
-        if(!next)throw Error('invalid featured product');
-        const node=document.importNode(next,true);current.replaceWith(node);prepareProductImages(node);
-        try{if(node.dataset.featuredId)sessionStorage.setItem('vibe-featured-product',node.dataset.featuredId);}catch{}
-      }finally{current.removeAttribute('aria-busy');featuredRequest=null;}
+  function refreshFeatured() {
+    if (featuredRequest) return featuredRequest;
+    const current = document.querySelector(".hero-product");
+    if (!current?.dataset.featuredId) return Promise.resolve();
+    current.setAttribute("aria-busy", "true");
+    featuredRequest = (async () => {
+      try {
+        const response = await fetch("/promotions/featured?exclude=" + encodeURIComponent(current.dataset.featuredId), {
+          headers: { Accept: "text/html" },
+          cache: "no-store"
+        });
+        if (!response.ok) throw new Error("featured refresh failed");
+        const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+        const next = doc.querySelector(".hero-product");
+        if (!next) throw new Error("invalid featured product");
+        const node = document.importNode(next, true);
+        current.replaceWith(node);
+        prepareProductImages(node);
+        try {
+          if (node.dataset.featuredId) sessionStorage.setItem("vibe-featured-product", node.dataset.featuredId);
+        } catch {}
+      } finally {
+        current.removeAttribute("aria-busy");
+        featuredRequest = null;
+      }
     })();
     return featuredRequest;
   }
-  const initialFeatured=document.querySelector('.hero-product');
-  if(initialFeatured?.dataset.featuredId){
+
+  const initialFeatured = document.querySelector(".hero-product");
+  if (initialFeatured?.dataset.featuredId) {
     let previous;
-    try{previous=sessionStorage.getItem('vibe-featured-product');}catch{}
-    if(previous===initialFeatured.dataset.featuredId)refreshFeatured().catch(()=>tell('主推商品更新失败，请刷新页面重试。'));
-    else{try{sessionStorage.setItem('vibe-featured-product',initialFeatured.dataset.featuredId);}catch{}}
+    try {
+      previous = sessionStorage.getItem("vibe-featured-product");
+    } catch {}
+    if (previous === initialFeatured.dataset.featuredId) {
+      refreshFeatured().catch(() => tell("主推商品更新失败，请刷新页面重试。"));
+    } else {
+      try {
+        sessionStorage.setItem("vibe-featured-product", initialFeatured.dataset.featuredId);
+      } catch {}
+    }
   }
-  function updateFlashClock(){
-    const clock=document.querySelector('[data-flash-countdown]');if(!clock)return;
-    const seconds=Math.max(0,Math.floor((Number(clock.dataset.expiresAt)-Date.now())/1000));
-    clock.textContent=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
-    if(seconds===0)document.querySelector('[data-flash-buy]')?.setAttribute('disabled','');
+
+  // 闪购倒计时采用服务端剩余秒数 + 单调时钟 performance.now()，不受客户端系统时间偏差影响。
+  let flashTimer;
+  let flashEndAt = 0;
+  let rolloverScheduled = false;
+
+  function renderFlashClock() {
+    const clock = document.querySelector("[data-flash-countdown]");
+    if (!clock) {
+      clearInterval(flashTimer);
+      flashTimer = undefined;
+      return;
+    }
+    const seconds = Math.max(0, Math.ceil((flashEndAt - performance.now()) / 1000));
+    clock.textContent = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(n => String(n).padStart(2, "0"))
+      .join(":");
+    if (seconds === 0) {
+      clearInterval(flashTimer);
+      flashTimer = undefined;
+      document.querySelector("[data-flash-buy]")?.setAttribute("disabled", "");
+      if (!rolloverScheduled) {
+        rolloverScheduled = true;
+        setTimeout(() => document.dispatchEvent(new CustomEvent("flash:refresh")), 1500);
+      }
+    }
   }
-  if(document.querySelector('.flash-card')){
-    updateFlashClock();setInterval(updateFlashClock,1000);
-    document.addEventListener('flash:refresh',async()=>{
-      const featuredRefresh=refreshFeatured().catch(()=>tell('主推商品更新失败，请刷新页面重试。'));
-      try{
-        const response=await fetch('/promotions/flash',{headers:{Accept:'text/html'},cache:'no-store'});
-        if(!response.ok)throw Error('refresh failed');
-        const doc=new DOMParser().parseFromString(await response.text(),'text/html'),next=doc.querySelector('.flash-card');
-        if(!next)throw Error('invalid flash card');
-        document.querySelector('.flash-card')?.replaceWith(document.importNode(next,true));
-        document.querySelector('[data-flash-refresh-error]')?.setAttribute('hidden','');
-        updateFlashClock();
-      }catch{
-        const note=document.querySelector('[data-flash-refresh-error]');
-        if(note){note.hidden=false;note.textContent='商品已加入购物袋，闪购更新失败，请刷新查看下一件商品。';}
-      }finally{await featuredRefresh;}
+
+  function startFlashClock() {
+    clearInterval(flashTimer);
+    flashTimer = undefined;
+    rolloverScheduled = false;
+    const clock = document.querySelector("[data-flash-countdown]");
+    if (!clock) return;
+    const remaining = Number(clock.dataset.remaining);
+    if (Number.isFinite(remaining) && remaining >= 0) {
+      flashEndAt = performance.now() + remaining * 1000;
+    } else {
+      const expiresAt = Number(clock.dataset.expiresAt);
+      flashEndAt = performance.now() + Math.max(0, expiresAt - Date.now());
+    }
+    renderFlashClock();
+    if (flashEndAt > performance.now()) {
+      flashTimer = setInterval(renderFlashClock, 1000);
+    }
+  }
+
+  if (document.querySelector(".flash-card")) {
+    startFlashClock();
+    document.addEventListener("flash:refresh", async () => {
+      const featuredRefresh = refreshFeatured().catch(() => tell("主推商品更新失败，请刷新页面重试。"));
+      try {
+        const response = await fetch("/promotions/flash", { headers: { Accept: "text/html" }, cache: "no-store" });
+        if (!response.ok) throw new Error("refresh failed");
+        const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+        const next = doc.querySelector(".flash-card");
+        if (!next) throw new Error("invalid flash card");
+        document.querySelector(".flash-card")?.replaceWith(document.importNode(next, true));
+        document.querySelector("[data-flash-refresh-error]")?.setAttribute("hidden", "");
+        startFlashClock();
+      } catch {
+        const note = document.querySelector("[data-flash-refresh-error]");
+        if (note) {
+          note.hidden = false;
+          note.textContent = "商品已加入购物袋，闪购更新失败，请刷新查看下一件商品。";
+        }
+      } finally {
+        await featuredRefresh;
+      }
     });
   }
-  document.addEventListener('click', event => {
-    const jump = event.target.closest('[data-scroll-products]');
+
+  document.addEventListener("click", event => {
+    const jump = event.target.closest("[data-scroll-products]");
     if (jump && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
-      event.preventDefault(); document.getElementById('products')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}); return;
+      event.preventDefault();
+      document
+        .getElementById("products")
+        ?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+      return;
     }
-    const button = event.target.closest('[data-preview-color]'); if (!button) return;
-    const palette = button.closest('.preview-palette');
-    const art = button.closest('.product-card,.modal-content,.detail-product')?.querySelector('.product-visual,.modal-product-image,.detail-art');
-    if (!art) return;
+    const button = event.target.closest("[data-preview-color]");
+    if (!button) return;
+    const palette = button.closest(".preview-palette");
+    const art = button.closest(".product-card,.modal-content,.detail-product")?.querySelector(".product-visual,.modal-product-image,.detail-art");
+    if (!art || !palette) return;
     art.style.backgroundColor = button.dataset.previewColor;
-    palette.querySelectorAll('button').forEach(control => { control.classList.toggle('selected', control === button); control.setAttribute('aria-pressed', String(control === button)); });
-    palette.querySelector('[data-preview-label]').textContent = button.getAttribute('aria-label').replace('背景预览', '');
+    palette.querySelectorAll("button").forEach(control => {
+      control.classList.toggle("selected", control === button);
+      control.setAttribute("aria-pressed", String(control === button));
+    });
+    const label = palette.querySelector("[data-preview-label]");
+    if (label) label.textContent = (button.getAttribute("aria-label") || "").replace("背景预览", "");
   });
 })();

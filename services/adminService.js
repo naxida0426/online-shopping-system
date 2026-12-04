@@ -2,7 +2,9 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { getPool } = require("../config/db");
 const { withUserTransaction } = require("../config/transaction");
-const { OrderError, getOwnOrder } = require("./orderService");
+const { getOwnOrder } = require("./orderService");
+const { OrderError } = require("../utils/order-error");
+const { expireOrders } = require("./orderExpiryService");
 const { isValidProductId } = require("../utils/catalog");
 const { orderPagination, readOrderOptions } = require("../utils/orders");
 const { productInput, productVersion, productOptions, dateRange } = require("../utils/admin");
@@ -67,6 +69,7 @@ async function deleteProduct(adminId, id, version) {
 }
 async function listOrders(adminId,input={}) {
   await assertAdmin(getPool(),adminId);
+  await expireOrders();
   const options=readOrderOptions(input),conditions=[],params=[];
   const filters={unpaid:"o.order_status='pending' AND o.payment_status='unpaid'",confirmed:"o.order_status='confirmed' AND o.payment_status='paid'",paid:"o.payment_status='paid' AND o.order_status<>'cancelled'",shipped:"o.order_status='shipped' AND o.payment_status='paid'",completed:"o.order_status='completed' AND o.payment_status='paid'",cancelled:"o.order_status='cancelled'"};
   if(filters[options.status]) conditions.push(filters[options.status]);
