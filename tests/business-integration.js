@@ -8,7 +8,7 @@ const {simulatePayment,cancelOrder}=require('../services/paymentService');
 const {cartFingerprint}=require('../utils/checkout');
 const {toCents,formatCents}=require('../utils/money');
 const admin=require('../services/adminService');
-const {deliverOrderEmail,confirmationMessage}=require('../services/mailService');
+const {deliverOrderEmail,deliverShipmentEmail,confirmationMessage}=require('../services/mailService');
 const {createInitialAdmin}=require('../scripts/create-admin');
 const createClient=require('./http-client');
 
@@ -111,7 +111,9 @@ module.exports=async function verifyBusiness(t,{pool,base}){
    const fields={expectedStatus:'confirmed',nextStatus:'shipped'};assert.equal((await alice.post(`/admin/orders/${paidId}/status`,fields)).status,403);assert.equal((await staff.request(`/admin/orders/${paidId}/status`,fields)).status,403);
    await failOnce("UPDATE orders SET order_status=?",()=>admin.advanceOrder(adminId,paidId,'shipped','confirmed'));assert.equal((await getOwnOrder(users[0],paidId)).orderStatus,'confirmed');
    const replies=await Promise.all([staff.post(`/admin/orders/${paidId}/status`,fields),staff.post(`/admin/orders/${paidId}/status`,fields),alice.post(`/orders/${paidId}/pay`,{outcome:'success'})]);assert.ok(replies.every(r=>r.status===303));
-   const sent=await getOwnOrder(users[0],paidId);assert.equal(sent.orderStatus,'shipped');assert.equal(sent.canReceive,true);assert.equal(sent.paidAt,before.paidAt);assert.equal(sent.total,before.total);assert.deepEqual(await stocks(),held);
+   const sent=await getOwnOrder(users[0],paidId);assert.equal(sent.orderStatus,'shipped');assert.equal(sent.canReceive,true);assert.ok(sent.shippedAt);assert.equal(sent.shippingCarrier,'VIBE 实验室专送');assert.match(sent.trackingNo,/^VL\d{8}[A-F0-9]{8}$/);assert.equal(sent.shipmentEmailStatus,'skipped');assert.equal(sent.paidAt,before.paidAt);assert.equal(sent.total,before.total);assert.deepEqual(await stocks(),held);
+   const shippedCustomerPage=await alice.request(`/orders/${paidId}`);assert.ok(shippedCustomerPage.body.includes('发货确认邮件'));assert.ok(shippedCustomerPage.body.includes('订单与物流时间线'));assert.ok(shippedCustomerPage.body.includes(sent.trackingNo));
+   const shippedAdminPage=await staff.request(`/admin/orders/${paidId}`);assert.ok(shippedAdminPage.body.includes('发货确认邮件'));assert.ok(shippedAdminPage.body.includes(`/admin/orders/${paidId}/shipment-email`));assert.ok(shippedAdminPage.body.includes(sent.trackingNo));
    assert.equal((await getOrders(users[0],query)).orders.length,0);assert.equal((await admin.listOrders(adminId,query)).orders.length,0);assert.equal((await getOrders(users[0],{status:'shipped',q:paidNo})).orders.length,1);assert.ok((await alice.request(`/orders/${paidId}`)).body.includes(`/orders/${paidId}/receive`));
    assert.equal((await staff.post(`/admin/orders/${paidId}/status`,{expectedStatus:'shipped',nextStatus:'completed'})).status,303);
    assert.equal((await getOwnOrder(users[0],paidId)).orderStatus,'completed');assert.equal((await staff.post(`/admin/orders/${paidId}/status`,{nextStatus:'shipped',expectedStatus:'completed'})).status,409);
@@ -151,6 +153,20 @@ module.exports=async function verifyBusiness(t,{pool,base}){
    let calls=0;const transport={sendMail:async()=>{calls++;return {accepted:[raw.email]};}};assert.equal(await deliverOrderEmail(users[0],id,{transport,env:{}}),'deferred');assert.equal(calls,0);
    await pool.execute('UPDATE order_emails SET updated_at=DATE_SUB(NOW(),INTERVAL 120 SECOND) WHERE order_id=?',[id]);await Promise.all([deliverOrderEmail(users[0],id,{transport,env:{}}),deliverOrderEmail(users[0],id,{transport,env:{}})]);assert.equal(calls,1);assert.equal((await getOwnOrder(users[0],id)).emailStatus,'sent');
    await deliverOrderEmail(users[0],id,{transport,env:{}});assert.equal(calls,1);assert.equal(await deliverOrderEmail(users[1],id,{transport,env:{}}),'unavailable');assert.equal((await bob.post(`/orders/${id}/email`)).status,404);
+   assert.equal(await deliverShipmentEmail(users[0],id,{transport,env:{}}),'unavailable');
+   assert.equal((await alice.post(`/orders/${id}/shipment-email`)).status,409);
+   assert.equal((await staff.post(`/admin/orders/${id}/status`,{expectedStatus:'confirmed',nextStatus:'shipped',shippingCarrier:'顺丰速运',trackingNo:'BAD!'})).status,422);
+   assert.equal((await staff.post(`/admin/orders/${id}/status`,{expectedStatus:'confirmed',nextStatus:'shipped',shippingCarrier:'顺丰速运',trackingNo:'sf-2026-9999'})).status,303);
+   const shippedDetail=await getOwnOrder(users[0],id);
+   assert.equal(shippedDetail.shipmentEmailStatus,'skipped');assert.equal(shippedDetail.shippingCarrier,'顺丰速运');assert.equal(shippedDetail.trackingNo,'SF-2026-9999');
+   await pool.execute('UPDATE order_shipment_emails SET updated_at=DATE_SUB(NOW(),INTERVAL 120 SECOND) WHERE order_id=?',[id]);
+   let shipCalls=0,shipMail;
+   const shipTransport={sendMail:async m=>{shipCalls++;shipMail=m;return {accepted:[raw.email]};}};
+   await Promise.all([deliverShipmentEmail(users[0],id,{transport:shipTransport,env:{}}),deliverShipmentEmail(users[0],id,{transport:shipTransport,env:{}})]);
+   assert.equal(shipCalls,1);assert.ok(shipMail.subject.includes('确认发货'));assert.ok(shipMail.text.includes(raw.order_no));assert.ok(shipMail.text.includes('顺丰速运'));assert.ok(shipMail.text.includes('SF-2026-9999'));
+   assert.equal((await getOwnOrder(users[0],id)).shipmentEmailStatus,'sent');
+   assert.equal((await bob.post(`/orders/${id}/shipment-email`)).status,404);
+   assert.equal((await alice.post(`/admin/orders/${id}/shipment-email`)).status,403);
   });
   await t.test('邮件重试有上限，新进程仍能识别已支付订单而不重复扣库存',async()=>{
    const id=await makeOrder();await simulatePayment(users[0],id,'success');await pool.execute("UPDATE order_emails SET status='failed',attempts=5,updated_at=DATE_SUB(NOW(),INTERVAL 120 SECOND) WHERE order_id=?",[id]);let calls=0;

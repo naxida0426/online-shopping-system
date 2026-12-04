@@ -6,7 +6,7 @@ const { attachOrderReviews } = require("./reviewService");
 const { cartFingerprint, shippingInput, validCheckoutToken } = require("../utils/checkout");
 const { toCents, formatCents } = require("../utils/money");
 const { isValidProductId } = require("../utils/catalog");
-const { readOrderOptions, orderPagination } = require("../utils/orders");
+const { readOrderOptions, orderPagination, buildOrderTimeline } = require("../utils/orders");
 const { OrderError } = require("../utils/order-error");
 const { paymentTimeoutSeconds } = require("../config/orders");
 const { expireOrders } = require("./orderExpiryService");
@@ -139,7 +139,8 @@ async function createOrder(userId, token, draft, shipping) {
 }
 
 const orderColumns = `o.id, o.order_no AS orderNo, o.total_amount AS total, o.order_status AS orderStatus,
-  o.payment_status AS paymentStatus, o.created_at AS createdAt, o.paid_at AS paidAt, o.cancelled_at AS cancelledAt,
+  o.payment_status AS paymentStatus, o.created_at AS createdAt, o.paid_at AS paidAt, o.shipped_at AS shippedAt,
+  o.completed_at AS completedAt, o.shipping_carrier AS shippingCarrier, o.tracking_no AS trackingNo, o.cancelled_at AS cancelledAt,
   o.expires_at AS expiresAt, o.cancel_reason AS cancelReason,
   GREATEST(0, TIMESTAMPDIFF(SECOND, CURRENT_TIMESTAMP, o.expires_at)) AS remainingSeconds`;
 
@@ -180,10 +181,12 @@ async function getOwnOrder(userId, id) {
      COALESCE(d.flash_discount, 0.00) AS flashDiscount, COALESCE(d.coupon_discount, 0.00) AS couponDiscount, d.coupon_code AS couponCode,
      o.recipient_name AS recipientName, o.recipient_phone AS recipientPhone,
      o.recipient_address AS recipientAddress, p.payment_no AS paymentNo, p.amount AS paymentAmount,
-     p.status AS recordStatus, p.paid_at AS recordPaidAt, e.status AS emailStatus, e.attempts AS emailAttempts
+     p.status AS recordStatus, p.paid_at AS recordPaidAt, e.status AS emailStatus, e.attempts AS emailAttempts,
+     se.status AS shipmentEmailStatus, se.attempts AS shipmentEmailAttempts
      FROM orders o
      LEFT JOIN payments p ON p.order_id = o.id
      LEFT JOIN order_emails e ON e.order_id = o.id
+     LEFT JOIN order_shipment_emails se ON se.order_id = o.id
      LEFT JOIN order_promotions d ON d.order_id = o.id
      WHERE o.id = ? AND o.user_id = ?`,
     [Number(id), userId]
@@ -195,7 +198,7 @@ async function getOwnOrder(userId, id) {
     [order.id]
   );
   const { paymentNo, paymentAmount, recordStatus, recordPaidAt, ...details } = order;
-  return {
+  const result = {
     ...details,
     originalAmount: formatCents(toCents(order.itemsAmount) + toCents(order.flashDiscount)),
     items,
@@ -203,6 +206,8 @@ async function getOwnOrder(userId, id) {
     canPay: order.orderStatus === "pending" && order.paymentStatus === "unpaid",
     payment: paymentNo ? { paymentNo, amount: paymentAmount, status: recordStatus, paidAt: recordPaidAt } : null
   };
+  result.timeline = buildOrderTimeline(result);
+  return result;
 }
 
 async function confirmReceipt(userId, id) {
@@ -219,7 +224,7 @@ async function confirmReceipt(userId, id) {
     if (order.order_status !== "shipped" || order.payment_status !== "paid") {
       throw new OrderError("只能确认本人已支付、已发货订单的收货。");
     }
-    await connection.execute("UPDATE orders SET order_status = 'completed' WHERE id = ? AND user_id = ?", [Number(id), userId]);
+    await connection.execute("UPDATE orders SET order_status = 'completed', completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP) WHERE id = ? AND user_id = ?", [Number(id), userId]);
     return { orderNo: order.order_no, already: false };
   });
 }

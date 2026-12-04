@@ -2,9 +2,11 @@ const express = require("express");
 const admin = require("../services/adminService");
 const { OrderError } = require("../utils/order-error");
 const { productInput } = require("../utils/admin");
+const { shippingCarriers } = require("../utils/orders");
 const { wantsJson, pageTitle } = require("../utils/http");
 const { requireAdmin } = require("../middleware/auth");
-const { verifyCsrf } = require("../utils/auth");
+const { verifyCsrf, sessionAction } = require("../utils/auth");
+const { deliverShipmentEmail } = require("../services/mailService");
 const { parseProductImage, validateProductImage, saveProductImage, discardProductImage } = require("../middleware/productImage");
 
 const router = express.Router();
@@ -15,6 +17,14 @@ router.use((req, res, next) => {
   res.locals.adminPage = req.path.startsWith("/products") ? "products" : req.path.startsWith("/orders") ? "orders" : "stats";
   res.locals.orderLabels = { pending: "待确认", confirmed: "未发货", shipped: "已发货", completed: "已完成", cancelled: "已取消" };
   res.locals.paymentLabels = { unpaid: "未支付", paid: "已支付", cancelled: "已取消", refunded: "已退款" };
+  res.locals.shippingCarriers = shippingCarriers;
+  res.locals.emailLabels = {
+    pending: "等待发送",
+    sending: "正在发送",
+    sent: "SMTP 已接受，实际送达以收件箱为准",
+    skipped: "SMTP 未配置，尚未验证发送",
+    failed: "发送失败，可稍后重试"
+  };
   res.locals.adminPageUrl = (base, options, page) => {
     const p = new URLSearchParams();
     if (options.query) p.set("q", options.query);
@@ -124,15 +134,53 @@ router.get("/orders", async (req, res) =>
     ...(await admin.listOrders(req.user.id, req.query))
   })
 );
-router.get("/orders/:id", async (req, res) =>
+router.get("/orders/:id", async (req, res) => {
+  const order = await admin.adminOrder(req.user.id, req.params.id);
+  const notice = req.session.adminOrderNotice?.id === order.id ? req.session.adminOrderNotice.text : "";
+  if (notice) {
+    delete req.session.adminOrderNotice;
+    await sessionAction(req, "save");
+  }
   res.render("admin/order", {
     title: pageTitle("后台订单详情"),
-    order: await admin.adminOrder(req.user.id, req.params.id)
-  })
-);
+    order,
+    notice
+  });
+});
 router.post("/orders/:id/status", verifyCsrf, async (req, res) => {
-  await admin.advanceOrder(req.user.id, req.params.id, req.body.nextStatus, req.body.expectedStatus);
+  const result = await admin.advanceOrder(req.user.id, req.params.id, req.body.nextStatus, req.body.expectedStatus, {
+    shippingCarrier: req.body.shippingCarrier,
+    trackingNo: req.body.trackingNo
+  });
+  let text = req.body.nextStatus === "shipped" ? "订单已标记为已发货。" : "订单已标记为已完成。";
+  if (req.body.nextStatus === "shipped" && result) {
+    if (process.env.MAIL_ENABLED === "true") {
+      void deliverShipmentEmail(result.userId, result.orderId).catch(() => {});
+      text += " 发货确认邮件正在后台发送，可稍后刷新查看状态。";
+    } else {
+      const email = await deliverShipmentEmail(result.userId, result.orderId).catch(() => "failed");
+      if (email !== "sent") text += " 发货确认邮件尚未确认发送，请查看下方邮件状态。";
+    }
+  }
+  req.session.adminOrderNotice = { id: Number(req.params.id), text };
+  await sessionAction(req, "save");
   res.redirect(303, `/admin/orders/${encodeURIComponent(req.params.id)}`);
+});
+router.post("/orders/:id/shipment-email", verifyCsrf, async (req, res) => {
+  const order = await admin.adminOrder(req.user.id, req.params.id);
+  if (order.paymentStatus !== "paid" || !["shipped", "completed"].includes(order.orderStatus)) {
+    throw new OrderError("只能为已支付且已发货的订单发送发货确认邮件。", 409);
+  }
+  const result = await deliverShipmentEmail(order.userId, order.id).catch(() => "failed");
+  req.session.adminOrderNotice = {
+    id: order.id,
+    text:
+      result === "sent"
+        ? "SMTP 已接受发货确认邮件，实际送达以顾客收件箱为准。"
+        : "发货确认邮件未确认发送。请检查 SMTP 配置，重试间隔 60 秒，最多 5 次。"
+  };
+  await sessionAction(req, "save");
+  res.redirect(303, `/admin/orders/${encodeURIComponent(order.id)}`);
 });
 
 router.get("/stats", async (req, res) =>

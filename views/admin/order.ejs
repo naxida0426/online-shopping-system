@@ -1,3 +1,59 @@
-<%- include('../partials/header') %><main id="main-content" class="container-xl lab-page order-page">
-
-<%- include('nav') %><div class="cart-heading"><h1>后台订单详情</h1><a class="btn btn-outline-brand" href="/admin/orders">返回订单列表</a></div><div class="lab-panel order-card"><h2 class="order-number"><%= order.orderNo %></h2><p><%= orderLabels[order.orderStatus] %> / <%= paymentLabels[order.paymentStatus] %> · 创建 <%= order.createdAt %></p><% if(order.cancelReason){ %><p class="alert alert-info">关闭原因：<%= order.cancelReason === 'timeout' ? '超时未支付，系统自动关闭' : '顾客主动取消' %></p><% } %><% if(order.expiresAt){ %><p>支付截止：<%= order.expiresAt %></p><% } %><dl class="account-details"><div><dt>收货人</dt><dd><%= order.recipientName %></dd></div><div><dt>手机</dt><dd><%= order.recipientPhone %></dd></div><div><dt>地址</dt><dd><%= order.recipientAddress %></dd></div></dl><% order.items.forEach(i=>{ %><div class="checkout-item"><span><%= i.name %> × <%= i.quantity %></span><strong>¥<%= i.subtotal %></strong></div><% }) %><%- include('../orders/discounts',{order}) %><div class="cart-total"><span>订单合计</span><strong>¥<%= order.total %></strong></div><% const next=({confirmed:'shipped',shipped:'completed'})[order.orderStatus]; if(next && order.paymentStatus==='paid'){ %><form action="/admin/orders/<%= order.id %>/status" method="post" class="payment-actions mt-4"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="expectedStatus" value="<%= order.orderStatus %>"><input type="hidden" name="nextStatus" value="<%= next %>"><button type="submit" class="btn btn-brand"><%= next==='shipped'?'发货':'标记为已完成' %></button></form><% }else{ %><% } %></div></main><%- include('../partials/footer') %>
+<%- include('../partials/header') %>
+<main id="main-content" class="container-xl lab-page order-page">
+  <%- include('nav') %>
+  <div class="cart-heading"><h1>后台订单详情</h1><a class="btn btn-outline-brand" href="/admin/orders">返回订单列表</a></div>
+  <% if(typeof notice === 'string' && notice){ %><div class="alert alert-success" role="status"><%= notice %></div><% } %>
+  <%- include('../orders/timeline', { order }) %>
+  <div class="lab-panel order-card">
+    <h2 class="order-number"><%= order.orderNo %></h2>
+    <p><%= orderLabels[order.orderStatus] %> / <%= paymentLabels[order.paymentStatus] %> · 创建 <%= order.createdAt %><% if(order.shippedAt){ %> · 发货 <%= order.shippedAt %><% } %></p>
+    <% if(order.cancelReason){ %><p class="alert alert-info">关闭原因：<%= order.cancelReason === 'timeout' ? '超时未支付，系统自动关闭' : '顾客主动取消' %></p><% } %>
+    <% if(order.expiresAt){ %><p>支付截止：<%= order.expiresAt %></p><% } %>
+    <dl class="account-details">
+      <div><dt>收货人</dt><dd><%= order.recipientName %></dd></div>
+      <div><dt>手机</dt><dd><%= order.recipientPhone %></dd></div>
+      <div><dt>地址</dt><dd><%= order.recipientAddress %></dd></div>
+      <% if(order.shippingCarrier){ %><div><dt>承运商</dt><dd><%= order.shippingCarrier %></dd></div><% } %>
+      <% if(order.trackingNo){ %><div><dt>运单号</dt><dd class="order-number"><%= order.trackingNo %></dd></div><% } %>
+    </dl>
+    <% order.items.forEach(i=>{ %><div class="checkout-item"><span><%= i.name %> × <%= i.quantity %></span><strong>¥<%= i.subtotal %></strong></div><% }) %>
+    <%- include('../orders/discounts',{order}) %>
+    <div class="cart-total"><span>订单合计</span><strong>¥<%= order.total %></strong></div>
+    <% const next=({confirmed:'shipped',shipped:'completed'})[order.orderStatus]; if(next && order.paymentStatus==='paid'){ %>
+      <form action="/admin/orders/<%= order.id %>/status" method="post" class="admin-status-form mt-4">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="expectedStatus" value="<%= order.orderStatus %>">
+        <input type="hidden" name="nextStatus" value="<%= next %>">
+        <% if (next === 'shipped') { %>
+          <div class="admin-ship-fields">
+            <div>
+              <label class="form-label" for="shipping-carrier">物流承运商（选填）</label>
+              <select class="form-select" id="shipping-carrier" name="shippingCarrier">
+                <% (shippingCarriers || ['VIBE 实验室专送']).forEach(carrier => { %>
+                  <option value="<%= carrier %>"><%= carrier %></option>
+                <% }) %>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" for="tracking-no">运单编号（留空自动生成）</label>
+              <input class="form-control mono" id="tracking-no" name="trackingNo" maxlength="64" placeholder="留空自动生成 VL 单号">
+            </div>
+          </div>
+        <% } %>
+        <div class="payment-actions"><button type="submit" class="btn btn-brand"><%= next==='shipped'?'发货':'标记为已完成' %></button></div>
+      </form>
+    <% } %>
+    <% if(order.paymentStatus==='paid' && ['shipped','completed'].includes(order.orderStatus)){ %>
+      <h2 class="mt-4">发货确认邮件</h2>
+      <p><%= emailLabels[order.shipmentEmailStatus] || '尚未安排发货确认邮件' %></p>
+      <% if(!order.shipmentEmailStatus || ['failed','skipped','pending','sending'].includes(order.shipmentEmailStatus)){ %>
+        <form action="/admin/orders/<%= order.id %>/shipment-email" method="post">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="btn btn-outline-brand">重试发货确认邮件</button>
+        </form>
+        <p class="cart-summary-note">点击“发货”时自动触发；重试间隔 60 秒，最多 5 次。</p>
+      <% } %>
+    <% } %>
+  </div>
+</main>
+<%- include('../partials/footer') %>

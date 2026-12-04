@@ -1,0 +1,45 @@
+<% if (order.timeline) { %>
+<section class="lab-panel order-card order-tracking-card" aria-labelledby="order-timeline-title">
+  <div class="order-tracking-header">
+    <h2 id="order-timeline-title">订单与物流时间线</h2>
+    <% if (order.trackingNo) { %><span class="tracking-demo-badge mono">课程演示物流</span><% } %>
+  </div>
+  <ol class="order-stepper <%= order.timeline.cancelled ? 'is-cancelled' : '' %>" aria-label="订单进度">
+    <% order.timeline.steps.forEach(step => { %>
+      <li class="stepper-node is-<%= step.state %>" <%- step.state === 'current' ? 'aria-current="step"' : '' %>>
+        <span class="stepper-dot mono" aria-hidden="true"><%= step.code %></span>
+        <div class="stepper-copy">
+          <strong><%= step.label %></strong>
+          <small><%= step.hint %></small>
+          <% if (step.time) { %><time class="mono"><%= step.time %></time><% } %>
+        </div>
+      </li>
+    <% }) %>
+  </ol>
+  <% if (order.shippingCarrier || order.trackingNo) { %>
+    <div class="tracking-bar">
+      <div class="tracking-bar-meta">
+        <span class="tracking-carrier"><%= order.shippingCarrier || 'VIBE 实验室专送' %></span>
+        <% if (order.trackingNo) { %><strong class="mono tracking-no"><%= order.trackingNo %></strong><% } %>
+      </div>
+      <% if (order.trackingNo) { %>
+        <button type="button" class="btn btn-outline-brand btn-sm" data-copy-text="<%= order.trackingNo %>" data-copy-label="运单号">复制单号</button>
+      <% } %>
+    </div>
+  <% } %>
+  <ol class="order-timeline" aria-label="物流与状态动态">
+    <% order.timeline.events.forEach((event, index) => { %>
+      <li class="timeline-item is-<%= event.tone %> <%= index === 0 ? 'is-latest' : '' %>">
+        <span class="timeline-dot" aria-hidden="true"></span>
+        <div class="timeline-body">
+          <div class="timeline-head">
+            <strong><%= event.title %></strong>
+            <% if (event.time) { %><time class="mono"><%= event.time %></time><% } %>
+          </div>
+          <p><%= event.detail %></p>
+        </div>
+      </li>
+    <% }) %>
+  </ol>
+</section>
+<% } %>

@@ -4,7 +4,7 @@ const { getCart } = require("../services/cartService");
 const { createOrder, getOrders, getOwnOrder, confirmReceipt, MAX_ORDER_CENTS } = require("../services/orderService");
 const { OrderError } = require("../utils/order-error");
 const { simulatePayment, cancelOrder } = require("../services/paymentService");
-const { deliverOrderEmail } = require("../services/mailService");
+const { deliverOrderEmail, deliverShipmentEmail } = require("../services/mailService");
 const { applyCode } = require("../services/promotionService");
 const { readOrderOptions, orderFilters, orderListUrl, orderUrl, reviewUrl } = require("../utils/orders");
 const { createReview, reviewInput, ReviewError } = require("../services/reviewService");
@@ -280,6 +280,23 @@ router.post("/orders/:id/email", verifyCsrf, async (req, res) => {
       result === "sent"
         ? "SMTP 已接受此邮件，实际送达请检查收件箱。"
         : "邮件未确认发送。请检查 SMTP 配置，重试间隔 60 秒，最多 5 次。"
+  };
+  await sessionAction(req, "save");
+  res.redirect(303, orderUrl(order.id, readOrderOptions(req.query)));
+});
+
+router.post("/orders/:id/shipment-email", verifyCsrf, async (req, res) => {
+  const order = await getOwnOrder(req.user.id, req.params.id);
+  if (!order || order.paymentStatus !== "paid" || !["shipped", "completed"].includes(order.orderStatus)) {
+    return renderOrder(req, res, { status: order ? 409 : 404, errorMessage: "只能重试本人已发货订单的发货确认邮件。" });
+  }
+  const result = await deliverShipmentEmail(req.user.id, order.id).catch(() => "failed");
+  req.session.orderNotice = {
+    id: order.id,
+    text:
+      result === "sent"
+        ? "SMTP 已接受发货确认邮件，实际送达请检查收件箱。"
+        : "发货确认邮件未确认发送。请检查 SMTP 配置，重试间隔 60 秒，最多 5 次。"
   };
   await sessionAction(req, "save");
   res.redirect(303, orderUrl(order.id, readOrderOptions(req.query)));

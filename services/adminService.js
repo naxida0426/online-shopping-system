@@ -6,7 +6,7 @@ const { getOwnOrder } = require("./orderService");
 const { OrderError } = require("../utils/order-error");
 const { expireOrders } = require("./orderExpiryService");
 const { isValidProductId } = require("../utils/catalog");
-const { orderPagination, readOrderOptions } = require("../utils/orders");
+const { orderPagination, readOrderOptions, shippingLogisticsInput } = require("../utils/orders");
 const { productInput, productVersion, productOptions, dateRange } = require("../utils/admin");
 
 function idValue(value) {
@@ -84,16 +84,24 @@ async function adminOrder(adminId,id) {
   await assertAdmin(getPool(),adminId);
   const [[row]]=await getPool().execute("SELECT user_id FROM orders WHERE id=?",[idValue(id)]);
   if(!row) throw new OrderError("订单不存在。",404);
-  return getOwnOrder(row.user_id,Number(id));
+  const order=await getOwnOrder(row.user_id,Number(id));
+  return order ? { ...order, userId: row.user_id } : null;
 }
-async function advanceOrder(adminId,id,next,expected) {
+async function advanceOrder(adminId,id,next,expected,logistics={}) {
+  const shipping = next === "shipped" ? shippingLogisticsInput(logistics) : null;
   return adminTransaction(adminId,async c=>{
-    const [[order]]=await c.execute("SELECT order_status,payment_status FROM orders WHERE id=? FOR UPDATE",[idValue(id)]);
+    const [[order]]=await c.execute("SELECT user_id,order_status,payment_status FROM orders WHERE id=? FOR UPDATE",[idValue(id)]);
     if(!order) throw new OrderError("订单不存在。",404);
     if(!["shipped","completed"].includes(next)) throw new OrderError("只支持未发货 → 已发货 → 已完成。",422);
-    if(order.order_status === next && order.payment_status === "paid") return;
+    if(order.order_status === next && order.payment_status === "paid") return { orderId: Number(id), userId: order.user_id, transitioned: false };
     if(order.order_status!==expected || order.payment_status!=="paid" || ({confirmed:"shipped",shipped:"completed"})[order.order_status]!==next) throw new OrderError("订单状态已变化，或尚未支付，不能进行此操作。");
-    await c.execute("UPDATE orders SET order_status=? WHERE id=?",[next,Number(id)]);
+    if(next==="shipped") {
+      await c.execute("UPDATE orders SET order_status=?, shipped_at = COALESCE(shipped_at, CURRENT_TIMESTAMP), shipping_carrier = COALESCE(shipping_carrier, ?), tracking_no = COALESCE(tracking_no, ?) WHERE id=?",[next,shipping.shippingCarrier,shipping.trackingNo,Number(id)]);
+      await c.execute("INSERT INTO order_shipment_emails (order_id) VALUES (?) ON DUPLICATE KEY UPDATE order_id = order_shipment_emails.order_id",[Number(id)]);
+    } else {
+      await c.execute("UPDATE orders SET order_status=?, completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP) WHERE id=?",[next,Number(id)]);
+    }
+    return { orderId: Number(id), userId: order.user_id, transitioned: true };
   });
 }
 async function salesStats(adminId,input={}) {

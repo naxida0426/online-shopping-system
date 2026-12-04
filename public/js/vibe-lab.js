@@ -255,7 +255,20 @@ prepareProductImages();
     });
   }
 
-  document.addEventListener("click", event => {
+  document.addEventListener("click", async event => {
+    const copyTrigger = event.target.closest("[data-copy-text]");
+    if (copyTrigger) {
+      const value = copyTrigger.dataset.copyText || "";
+      const label = copyTrigger.dataset.copyLabel || "内容";
+      if (!value) return;
+      try {
+        await copyText(value);
+        tell(`${label}已复制。`);
+      } catch {
+        tell(`请手动选中${label}复制。`);
+      }
+      return;
+    }
     const jump = event.target.closest("[data-scroll-products]");
     if (jump && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
       event.preventDefault();

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node app.js",
     "db:init": "node scripts/init-db.js",
+    "db:migrate": "node scripts/migrate-all.js",
     "db:check": "node scripts/check-db.js",
     "admin:create": "node scripts/create-admin.js",
     "mail:check": "node scripts/check-mail.js",

@@ -2,7 +2,7 @@ require("./environment");
 const mysql = require("mysql2/promise");
 const { readDatabaseConfig } = require("./database-config");
 
-const requiredTables = ["users", "categories", "products", "cart_items", "orders", "order_items", "payments", "sessions", "order_emails", "addresses", "favorites", "reviews", "flash_offers", "promotion_codes", "order_promotions"];
+const requiredTables = ["users", "categories", "products", "cart_items", "orders", "order_items", "payments", "sessions", "order_emails", "order_shipment_emails", "addresses", "favorites", "reviews", "flash_offers", "promotion_codes", "order_promotions"];
 let pool;
 
 function getPool() {
@@ -33,8 +33,8 @@ async function checkDatabase() {
       error.code = "DB_SCHEMA_MISSING";
       throw error;
     }
-    const [columns] = await connection.execute("SELECT COLUMN_NAME AS name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'orders' AND COLUMN_NAME IN ('expires_at', 'cancel_reason')");
-    if (columns.length !== 2) {
+    const [columns] = await connection.execute("SELECT COLUMN_NAME AS name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'orders' AND COLUMN_NAME IN ('expires_at', 'cancel_reason', 'shipped_at', 'completed_at', 'shipping_carrier', 'tracking_no')");
+    if (columns.length !== 6) {
       const error = new Error("订单表需要升级。");
       error.code = "DB_SCHEMA_MISSING";
       throw error;
