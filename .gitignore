@@ -156,3 +156,7 @@ vite.config.ts.timestamp-*
 
 # Administrator-uploaded product images belong to the running instance.
 /public/images/product-upload-*
+
+# Course reports and Word temporary files (keep local only)
+*.docx
+~$*
