@@ -1,5 +1,5 @@
 const express = require("express");
-const { requireAuth } = require("../middleware/auth");
+const { requireCustomer } = require("../middleware/auth");
 const { verifyCsrf } = require("../utils/auth");
 const { wantsJson } = require("../utils/http");
 const { issueCode, getFlashOffer } = require("../services/promotionService");
@@ -23,7 +23,7 @@ router.get("/featured", async (req, res) => {
   });
 });
 
-router.post("/codes", requireAuth, verifyCsrf, async (req, res) => {
+router.post("/codes", requireCustomer, verifyCsrf, async (req, res) => {
   res.set("Cache-Control", "no-store");
   const coupon = await issueCode(req.user.id);
   if (wantsJson(req)) return res.json(coupon);

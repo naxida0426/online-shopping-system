@@ -67,4 +67,26 @@ function requireAdmin(req, res, next) {
   });
 }
 
-module.exports = { loadCurrentUser, requireAuth, requireAdmin };
+function requireCustomer(req, res, next) {
+  requireAuth(req, res, () => {
+    if (req.user.role !== "admin") return next();
+    if (wantsJson(req)) {
+      return res.status(403).json({
+        code: "CUSTOMER_ONLY",
+        message: "管理员账号仅用于后台管理，不参与购物操作。"
+      });
+    }
+    res.status(403).render("message", {
+      title: pageTitle("仅限顾客使用"),
+      icon: "info",
+      message: "管理员账号仅用于后台管理",
+      description: "购物袋、收藏、收货地址和下单功能仅面向普通顾客开放，如需体验下单请使用顾客账号登录。",
+      actionUrl: "/admin",
+      actionLabel: "前往管理后台",
+      activePage: "",
+      query: ""
+    });
+  });
+}
+
+module.exports = { loadCurrentUser, requireAuth, requireAdmin, requireCustomer };

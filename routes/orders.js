@@ -11,13 +11,13 @@ const { createReview, reviewInput, ReviewError } = require("../services/reviewSe
 const { shippingInput, cartFingerprint } = require("../utils/checkout");
 const { toCents } = require("../utils/money");
 const { pageTitle } = require("../utils/http");
-const { requireAuth } = require("../middleware/auth");
+const { requireCustomer } = require("../middleware/auth");
 const { verifyCsrf, sessionAction } = require("../utils/auth");
 const { listAddresses, getAddress } = require("../services/addressService");
 
 const router = express.Router();
 
-router.use(["/checkout", "/orders"], requireAuth);
+router.use(["/checkout", "/orders"], requireCustomer);
 
 const orderLabels = { pending: "待确认", confirmed: "未发货", shipped: "已发货", completed: "已完成", cancelled: "已取消" };
 const paymentLabels = { unpaid: "未支付", paid: "已支付", cancelled: "已取消", refunded: "已退款" };

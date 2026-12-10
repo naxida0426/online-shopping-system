@@ -24,7 +24,7 @@ router.get("/partial", async (req, res, next) => {
   const activePage = req.query.base === "/" ? "home" : "products";
   try {
     const catalog = await getProductList({ ...options, sort });
-    await markFavorites(req.user?.id, catalog.products);
+    await markFavorites(req.user?.role === "admin" ? null : req.user?.id, catalog.products);
     const browseUrl = catalogUrl(options.query, catalog.category, catalog.pagination.page, catalog.sort);
     const currentUrl = activePage === "home" ? browseUrl.replace(/^\/products/, "/") : browseUrl;
     res.render("partials/product-grid", {
@@ -43,7 +43,7 @@ router.get("/", async (req, res, next) => {
   const sort = readSortOption(req.query);
   try {
     const catalog = await getProductList({ ...options, sort });
-    await markFavorites(req.user?.id, catalog.products);
+    await markFavorites(req.user?.role === "admin" ? null : req.user?.id, catalog.products);
     res.render("products/index", {
       title: options.query ? pageTitle(`${options.query} · 商品搜索`) : pageTitle("发现好物"),
       activePage: "products",
@@ -73,7 +73,7 @@ router.get("/:id", async (req, res, next) => {
       });
     }
     const [, feedback] = await Promise.all([
-      markFavorites(req.user?.id, [product]),
+      markFavorites(req.user?.role === "admin" ? null : req.user?.id, [product]),
       getProductReviews(product.id, req.query.reviewPage)
     ]);
     res.render("products/show", {

@@ -2,7 +2,7 @@
 <main id="main-content" class="container-xl lab-page order-page">
 
 
-  <div class="cart-heading"><div><h1><%= browse.status === 'completed' ? '已完成订单' : '我的订单' %></h1><p>查询订单与评价。</p></div><div class="payment-actions"><a class="btn btn-outline-brand" href="/orders">全部订单</a><a class="btn btn-outline-brand" href="/products">继续选购</a></div></div>
+  <div class="cart-heading"><div><h1><%= browse.status === 'completed' ? '已完成订单' : '我的订单' %></h1><p>查询订单与评价。</p></div><div class="payment-actions"><a class="btn btn-outline-brand" href="/account">返回账户</a><a class="btn btn-outline-brand" href="/products">继续选购</a></div></div>
   <form action="/orders" method="get" class="order-filters">
     <div><label for="order-search">订单号</label><input class="form-control" id="order-search" type="search" name="q" maxlength="50" value="<%= browse.query %>" placeholder="完整或部分订单号"></div>
     <div><label for="order-filter">状态</label><select class="form-select" id="order-filter" name="status"><% Object.entries(orderFilters).forEach(([value,label]) => { %><option value="<%= value %>" <%= browse.status === value ? 'selected' : '' %>><%= label %></option><% }) %></select></div>

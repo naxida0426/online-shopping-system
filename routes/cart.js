@@ -1,11 +1,11 @@
 const express = require("express");
-const { requireAuth } = require("../middleware/auth");
+const { requireCustomer } = require("../middleware/auth");
 const { verifyCsrf, sessionAction } = require("../utils/auth");
 const { wantsJson, pageTitle } = require("../utils/http");
 const { getCart, addItem, updateItem, removeItem, CartError } = require("../services/cartService");
 
 const router = express.Router();
-router.use(requireAuth);
+router.use(requireCustomer);
 
 async function renderCart(req, res, status = 200, errorMessage = "") {
   const cart = await getCart(req.user.id);

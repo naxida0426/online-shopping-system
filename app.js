@@ -78,7 +78,7 @@ app.use(async (req, res, next) => {
   res.locals.currentUrl = req.originalUrl;
   res.locals.cartQuantity = 0;
   if (req.user) res.set("Cache-Control", "no-store");
-  if (req.user && ["GET", "HEAD"].includes(req.method) && !wantsJson(req) && !skipCartBadgePaths.test(req.path)) {
+  if (req.user && req.user.role !== "admin" && ["GET", "HEAD"].includes(req.method) && !wantsJson(req) && !skipCartBadgePaths.test(req.path)) {
     try {
       res.locals.cartQuantity = await getCartQuantity(req.user.id);
     } catch (error) {
@@ -100,9 +100,9 @@ app.get("/", async (req, res, next) => {
       getHomeCatalog({ ...options, sort }),
       getFlashOffer(),
       getRandomProduct(),
-      req.user ? getTodayCode(req.user.id) : Promise.resolve(null)
+      req.user && req.user.role !== "admin" ? getTodayCode(req.user.id) : Promise.resolve(null)
     ]);
-    await markFavorites(req.user?.id, catalog.products);
+    await markFavorites(req.user?.role === "admin" ? null : req.user?.id, catalog.products);
     res.render("index", {
       title: pageTitle("把喜欢带回日常"),
       activePage: "home",

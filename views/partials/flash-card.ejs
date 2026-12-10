@@ -3,7 +3,9 @@
     <a class="flash-product-name" href="/products/<%= flashOffer.productId %>"><%= flashOffer.name %></a>
     <div class="flash-prices"><del>¥<%= flashOffer.originalPrice %></del><strong>¥<%= flashOffer.price %></strong></div>
     <div class="flash-time" data-flash-countdown data-remaining="<%= flashOffer.remainingSeconds %>" data-expires-at="<%= flashOffer.expiresAt %>">--:--:--</div>
-    <% if (currentUser) { %>
+    <% if (currentUser && currentUser.role === 'admin') { %>
+      <a class="btn btn-brand" href="/products/<%= flashOffer.productId %>">查看商品详情 ↗</a>
+    <% } else if (currentUser) { %>
       <form action="/cart/items" method="post">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="productId" value="<%= flashOffer.productId %>">

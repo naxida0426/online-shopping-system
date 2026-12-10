@@ -1,11 +1,11 @@
 const express = require("express");
-const { requireAuth } = require("../middleware/auth");
+const { requireCustomer } = require("../middleware/auth");
 const { verifyCsrf, safeReturnTo } = require("../utils/auth");
 const { wantsJson, pageTitle } = require("../utils/http");
 const { listFavorites, setFavorite, FavoriteError } = require("../services/favoriteService");
 
 const router = express.Router();
-router.use(requireAuth);
+router.use(requireCustomer);
 
 router.get("/", async (req, res) => {
   const result = await listFavorites(req.user.id, req.query.page);

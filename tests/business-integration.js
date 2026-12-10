@@ -49,7 +49,22 @@ module.exports=async function verifyBusiness(t,{pool,base}){
    for(const path of ['/admin','/admin/products','/admin/products/new','/admin/orders','/admin/stats','/admin/stats/data']){assert.equal((await guest.request(path)).status,303);assert.equal((await alice.request(path)).status,403);assert.equal((await staff.request(path)).status,path==='/admin'?303:200);}
    assert.equal((await alice.post('/admin/products',{...body,role:'admin'})).status,403);
    assert.equal((await staff.request('/admin/products',body)).status,403);
-   assert.ok((await staff.request('/')).body.includes('href="/admin/orders" class="">订单管理</a>'));
+   const adminHome = await staff.request('/');
+   assert.ok(adminHome.body.includes('href="/admin/orders" class="">订单管理</a>'));
+   assert.ok(adminHome.body.includes('href="/admin" class="btn btn-brand">管理后台 ↗</a>'));
+   assert.ok(!adminHome.body.includes('class="cart-link"'));
+   assert.ok(!adminHome.body.includes('action="/cart/items"'));
+   const adminAccount = await staff.request('/account');
+   assert.equal(adminAccount.status, 200);
+   assert.ok(adminAccount.body.includes('href="/admin/stats">销售统计</a>'));
+   assert.ok(adminAccount.body.includes('href="/admin/products">商品管理</a>'));
+   assert.ok(!adminAccount.body.includes('href="/account/addresses"'));
+   assert.ok(!adminAccount.body.includes('href="/account/favorites"'));
+   for(const path of ['/cart','/checkout','/orders','/account/addresses','/account/favorites']){
+    assert.equal((await staff.request(path)).status, 403, path);
+   }
+   assert.equal((await staff.post('/cart/items',{productId:'1',quantity:'1'})).status, 403);
+   assert.equal((await staff.post('/promotions/codes',{})).status, 403);
    assert.ok((await alice.request('/')).body.includes('href="/orders" class="">订单管理</a>'));
   });
   await t.test('管理员创建商品、校验字段、唯一 SKU，真实前台可见',async()=>{

@@ -1,12 +1,12 @@
 const express = require("express");
-const { requireAuth } = require("../middleware/auth");
+const { requireCustomer } = require("../middleware/auth");
 const { verifyCsrf } = require("../utils/auth");
 const { shippingInput } = require("../utils/checkout");
 const { pageTitle } = require("../utils/http");
 const { listAddresses, getAddress, saveAddress, changeAddress, AddressError } = require("../services/addressService");
 
 const router = express.Router();
-router.use(requireAuth);
+router.use(requireCustomer);
 router.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
   res.locals.addressFromCheckout = req.query.from === "checkout";

@@ -107,6 +107,8 @@ module.exports = async (t, { pool, base }) => {
       assert.ok(account.body.includes('class="btn btn-outline-brand" href="/orders">我的订单'));
       assert.ok(!account.body.includes('>订单与评价</a>'));
       const all = await alice.request("/orders");
+      assert.ok(all.body.includes('class="btn btn-outline-brand" href="/account">返回账户</a>'));
+      assert.ok(!all.body.includes('class="btn btn-outline-brand" href="/orders">全部订单</a>'));
       assert.ok(all.body.includes('value="all" selected'));
       assert.ok(all.body.includes(`/orders/${pending.id}`));
       assert.ok(all.body.includes(`/orders/${completed.id}`));

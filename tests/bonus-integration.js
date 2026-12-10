@@ -64,12 +64,15 @@ module.exports = async (t, { pool, base }) => {
       assert.ok(page.body.includes("修改后的收货人"));
       assert.equal(page.headers.get("cache-control"), "no-store");
     });
-    await t.test("地址簿按入口显示返回结算，并在编辑和默认操作后保留来源", async () => {
+    await t.test("地址簿按入口显示返回账户或返回结算，并在编辑和默认操作后保留来源", async () => {
       const normal = await alice.request("/account/addresses");
+      assert.ok(normal.body.includes('class="btn btn-outline-brand" href="/account">返回账户</a>'));
+      assert.ok(!normal.body.includes('class="shop-breadcrumb"'));
       assert.ok(!normal.body.includes("返回结算"));
       assert.ok(!normal.body.includes("前往结算"));
       const fromCheckout = await alice.request("/account/addresses?from=checkout");
       assert.ok(fromCheckout.body.includes('href="/checkout?from=addresses"'));
+      assert.ok(!fromCheckout.body.includes('href="/account">返回账户</a>'));
       assert.ok(fromCheckout.body.includes(`/account/addresses/${firstAddress.id}/edit?from=checkout`));
       const form = await alice.request(`/account/addresses/${firstAddress.id}/edit?from=checkout`);
       assert.ok(form.body.includes(`action="/account/addresses/${firstAddress.id}?from=checkout"`));
