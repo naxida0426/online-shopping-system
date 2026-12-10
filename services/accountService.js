@@ -16,7 +16,16 @@ async function deleteAccount(userId, password, confirmDeletion) {
     await c.execute("DELETE FROM cart_items WHERE user_id = ?", [userId]);
     await c.execute("DELETE FROM favorites WHERE user_id = ?", [userId]);
     await c.execute("DELETE FROM addresses WHERE user_id = ?", [userId]);
-    await c.execute("DELETE FROM sessions WHERE JSON_EXTRACT(IF(JSON_VALID(data), data, '{}'), '$.userId') = ?", [userId]);
+    // 先非加锁检索目标用户的 session_id，再按主键删除，避免对整张 sessions 表加全表间隙锁。
+    const [userSessions] = await c.execute(
+      "SELECT session_id FROM sessions WHERE JSON_EXTRACT(IF(JSON_VALID(data), data, '{}'), '$.userId') = ?",
+      [userId]
+    );
+    if (userSessions.length) {
+      const ids = userSessions.map(row => row.session_id);
+      const placeholders = ids.map(() => "?").join(",");
+      await c.execute(`DELETE FROM sessions WHERE session_id IN (${placeholders})`, ids);
+    }
   });
 }
 module.exports = { deleteAccount, AccountError };

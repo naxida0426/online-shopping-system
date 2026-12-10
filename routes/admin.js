@@ -105,7 +105,7 @@ function save(idFromReq) {
         return productForm(req, res, id, {
           status: error.status,
           errorMessage: error.message + (req.file ? " 新图片尚未保存，请重新选择。" : ""),
-          values: error.status === 409 && id ? undefined : productInput(req.body).values
+          values: error.status === 409 && error.code !== "SKU_DUPLICATE" && id ? undefined : productInput(req.body).values
         });
       }
       next(error);
@@ -152,8 +152,13 @@ router.post("/orders/:id/status", verifyCsrf, async (req, res) => {
     shippingCarrier: req.body.shippingCarrier,
     trackingNo: req.body.trackingNo
   });
-  let text = req.body.nextStatus === "shipped" ? "订单已标记为已发货。" : "订单已标记为已完成。";
-  if (req.body.nextStatus === "shipped" && result) {
+  let text =
+    result && result.transitioned === false
+      ? "订单状态此前已更新，未重复处理。"
+      : req.body.nextStatus === "shipped"
+        ? "订单已标记为已发货。"
+        : "订单已标记为已完成。";
+  if (req.body.nextStatus === "shipped" && result && result.transitioned !== false) {
     if (process.env.MAIL_ENABLED === "true") {
       void deliverShipmentEmail(result.userId, result.orderId).catch(() => {});
       text += " 发货确认邮件正在后台发送，可稍后刷新查看状态。";

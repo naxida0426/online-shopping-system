@@ -9,7 +9,9 @@
     try {
       const draft = JSON.parse(sessionStorage.getItem(draftKey));
       sessionStorage.removeItem(draftKey);
-      if (draft && fields.every(field => typeof draft[field] === "string")) {
+      const hasDraftText = draft && fields.some(field => typeof draft[field] === "string" && draft[field].trim() !== "");
+      const hasServerDefault = fields.some(field => form.elements[field].value.trim() !== "");
+      if (draft && fields.every(field => typeof draft[field] === "string") && (hasDraftText || !hasServerDefault)) {
         fields.forEach(field => { form.elements[field].value = draft[field]; });
         select.value = Array.from(select.options).some(option => option.value === draft.selected) ? draft.selected : "";
       }
@@ -18,6 +20,10 @@
   document.getElementById("manage-addresses")?.addEventListener("click", () => {
     if (!token) return;
     try {
+      if (!fields.some(field => form.elements[field].value.trim() !== "")) {
+        sessionStorage.removeItem(draftKey);
+        return;
+      }
       const draft = Object.fromEntries(fields.map(field => [field, form.elements[field].value]));
       draft.selected = select.value;
       sessionStorage.setItem(draftKey, JSON.stringify(draft));

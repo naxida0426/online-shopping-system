@@ -94,6 +94,29 @@ function shipmentMessage(order, items, from) {
 }
 
 const allowedEmailTables = new Set(["order_emails", "order_shipment_emails"]);
+const pendingDeliveries = new Set();
+
+function trackDelivery(promise) {
+  pendingDeliveries.add(promise);
+  promise.finally(() => pendingDeliveries.delete(promise));
+  return promise;
+}
+
+async function flushPendingMail(timeoutMs = 5000) {
+  if (!pendingDeliveries.size) return;
+  let timer;
+  try {
+    await Promise.race([
+      Promise.allSettled([...pendingDeliveries]),
+      new Promise(resolve => {
+        timer = setTimeout(resolve, timeoutMs);
+        timer.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 async function deliverEmailRecord({ table, order, buildMessage, transport, env = process.env }) {
   if (!allowedEmailTables.has(table)) throw new Error("Invalid email table");
@@ -131,11 +154,11 @@ async function deliverEmailRecord({ table, order, buildMessage, transport, env =
     if (!Array.isArray(info.accepted) || !info.accepted.some(address => String(address).toLowerCase() === order.email.toLowerCase())) {
       throw new Error("SMTP_NOT_ACCEPTED");
     }
-    await pool.execute(`UPDATE ${table} SET status = 'sent', sent_at = CURRENT_TIMESTAMP, last_error = NULL WHERE order_id = ?`, [orderId]);
+    await pool.execute(`UPDATE ${table} SET status = 'sent', sent_at = CURRENT_TIMESTAMP, last_error = NULL WHERE order_id = ? AND status = 'sending'`, [orderId]);
     return "sent";
   } catch {
     console.error("[mail] 订单邮件未发送，订单及状态已保留。");
-    await pool.execute(`UPDATE ${table} SET status = 'failed', last_error = 'SMTP_SEND_FAILED' WHERE order_id = ?`, [orderId]).catch(() => {});
+    await pool.execute(`UPDATE ${table} SET status = 'failed', last_error = 'SMTP_SEND_FAILED' WHERE order_id = ? AND status = 'sending'`, [orderId]).catch(() => {});
     return "failed";
   } finally {
     if (!transport) sender.close();
@@ -153,7 +176,7 @@ async function deliverOrderEmail(userId, orderId, { transport, env = process.env
     [orderId, userId]
   );
   if (!order) return "unavailable";
-  return deliverEmailRecord({ table: "order_emails", order, buildMessage: confirmationMessage, transport, env });
+  return trackDelivery(deliverEmailRecord({ table: "order_emails", order, buildMessage: confirmationMessage, transport, env }));
 }
 
 async function deliverShipmentEmail(userId, orderId, { transport, env = process.env } = {}) {
@@ -172,7 +195,7 @@ async function deliverShipmentEmail(userId, orderId, { transport, env = process.
     await pool.execute("INSERT INTO order_shipment_emails (order_id) VALUES (?) ON DUPLICATE KEY UPDATE order_id = order_shipment_emails.order_id", [order.id]);
     order.status = "pending";
   }
-  return deliverEmailRecord({ table: "order_shipment_emails", order, buildMessage: shipmentMessage, transport, env });
+  return trackDelivery(deliverEmailRecord({ table: "order_shipment_emails", order, buildMessage: shipmentMessage, transport, env }));
 }
 
-module.exports = { smtpOptions, confirmationMessage, shipmentMessage, deliverOrderEmail, deliverShipmentEmail };
+module.exports = { smtpOptions, confirmationMessage, shipmentMessage, deliverOrderEmail, deliverShipmentEmail, flushPendingMail };

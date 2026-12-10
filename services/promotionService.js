@@ -131,6 +131,7 @@ async function applyCode(userId, orderId, input) {
   await expireOrders({ userId });
   return withUserTransaction(userId, async connection => {
     const { order: o, payment: p } = await lockOrder(connection, userId, orderId);
+    if (o.order_status === "cancelled" && o.cancel_reason === "timeout") return "order_expired";
     if (await expireLockedOrder(connection, o, p)) return "order_expired";
     ensureUnpaid(o, p);
     const [[current]] = await connection.execute("SELECT * FROM order_promotions WHERE order_id = ? FOR UPDATE", [o.id]);

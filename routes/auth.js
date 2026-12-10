@@ -25,7 +25,7 @@ async function form(req, res, page, status = 200, errors = [], values = {}) {
   });
 }
 
-router.use((req, res, next) => {
+router.use(["/login", "/register", "/logout", "/account"], (req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });

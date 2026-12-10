@@ -55,7 +55,14 @@ async function saveProduct(adminId, id, body, version) {
       if (id) { await c.execute("UPDATE products SET sku=?,name=?,category_id=?,description=?,price=?,stock=?,image_path=?,status=?,tag=?,color=?,is_demo=? WHERE id=?",[...fields,Number(id)]); return Number(id); }
       const [result] = await c.execute("INSERT INTO products (sku,name,category_id,description,price,stock,image_path,status,tag,color,is_demo) VALUES (?,?,?,?,?,?,?,?,?,?,?)",fields);
       return result.insertId;
-    } catch (error) { if(error.code === "ER_DUP_ENTRY") throw new OrderError("SKU 已被使用，请更换商品编号。",409); throw error; }
+    } catch (error) {
+      if (error.code === "ER_DUP_ENTRY") {
+        const dup = new OrderError("SKU 已被使用，请更换商品编号。", 409);
+        dup.code = "SKU_DUPLICATE";
+        throw dup;
+      }
+      throw error;
+    }
   });
 }
 async function deleteProduct(adminId, id, version) {

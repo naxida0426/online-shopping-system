@@ -85,7 +85,7 @@
         const headingId = `drawer-cart-name-${item.id}`;
         const qtyInputId = `drawer-quantity-${item.id}`;
         const copyNodes = [
-          makeEl("h2", { id: headingId }, makeEl("a", { href: `/products/${item.productId}`, textContent: item.name }))
+          makeEl("h3", { id: headingId }, makeEl("a", { href: `/products/${item.productId}`, textContent: item.name }))
         ];
         if (item.isFlashSale) {
           const badgeText =
@@ -206,9 +206,18 @@
       checkout.hidden = false;
     }
 
+    const activeId = document.activeElement?.id || "";
+    const wasInsideDrawer = drawer.contains(document.activeElement);
     content.replaceChildren(fragment);
     if (typeof window.prepareProductImages === "function") window.prepareProductImages(content);
     updateBadges(cart ? cart.quantity : 0);
+    if (wasInsideDrawer && drawer.open) {
+      const nextTarget =
+        (activeId && document.getElementById(activeId)) ||
+        drawer.querySelector(".drawer-close") ||
+        drawer.querySelector("a,button,input");
+      if (nextTarget instanceof HTMLElement) nextTarget.focus();
+    }
   };
 
   const show = () => {
@@ -219,6 +228,7 @@
   };
 
   const showError = message => {
+    content.querySelectorAll(".alert-danger, .drawer-loading").forEach(node => node.remove());
     const alert = makeEl("p", { className: "alert alert-danger", role: "alert", textContent: message });
     content.prepend(alert);
   };
@@ -232,14 +242,14 @@
     if (submit) submit.disabled = true;
     try {
       const response = await fetch(
-        form ? form.action : "/cart",
+        form ? form.getAttribute("action") : "/cart",
         form
           ? { method: "POST", headers: { Accept: "application/json" }, body: new URLSearchParams(new FormData(form)) }
           : { headers: { Accept: "application/json" }, cache: "no-store" }
       );
       const isJson = response.headers.get("content-type")?.includes("application/json");
       if (response.status === 401 && isJson) {
-        const data = await response.json();
+        await response.json().catch(() => null);
         renderLoginPrompt(
           `/login?next=${encodeURIComponent(location.pathname + location.search)}`
         );
@@ -253,15 +263,16 @@
       const data = await response.json();
       if (data.cart) {
         renderCart(data);
-        if (form && location.pathname === "/cart") dirtyOnCartPage = true;
+        if (form && (location.pathname === "/cart" || location.pathname === "/checkout")) dirtyOnCartPage = true;
       } else if (!response.ok) {
         throw new Error(data.message || "操作未完成，请重试。");
       }
       if ((response.ok || response.status === 409) && form?.elements.flashOfferId?.value) {
-        document.dispatchEvent(new CustomEvent("flash:refresh"));
+        document.dispatchEvent(new CustomEvent("flash:refresh", { detail: { fromCart: true } }));
       }
     } catch (error) {
-      showError(error.message || "网络连接失败，请重试或打开完整购物车。");
+      const msg = error instanceof TypeError ? "网络连接失败，请重试或打开完整购物车。" : (error.message || "网络连接失败，请重试或打开完整购物车。");
+      showError(msg);
     } finally {
       busy = false;
       content.setAttribute("aria-busy", "false");
@@ -298,7 +309,9 @@
   document.addEventListener("submit", event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
-    const add = new URL(form.action).pathname === "/cart/items" && form.method.toLowerCase() === "post";
+    const rawAction = form.getAttribute("action");
+    const method = (form.getAttribute("method") || "get").toLowerCase();
+    const add = Boolean(rawAction) && new URL(rawAction, location.href).pathname === "/cart/items" && method === "post";
     if (!add && !drawer.contains(form)) return;
     event.preventDefault();
     if (busy) return;
@@ -316,12 +329,13 @@
 
   drawer.addEventListener("close", () => {
     document.body.classList.remove("cart-drawer-open");
-    if (dirtyOnCartPage && location.pathname === "/cart") {
+    if (dirtyOnCartPage && (location.pathname === "/cart" || location.pathname === "/checkout")) {
       dirtyOnCartPage = false;
       location.reload();
       return;
     }
-    if (opener?.isConnected) opener.focus();
+    const target = opener?.isConnected ? opener : document.querySelector(".site-header .cart-link");
+    if (target instanceof HTMLElement) target.focus();
   });
 
   drawer.addEventListener("keydown", event => {
@@ -332,6 +346,11 @@
     const first = controls[0];
     const last = controls.at(-1);
     if (!first) return;
+    if (!drawer.contains(document.activeElement)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+      return;
+    }
     if (event.shiftKey && document.activeElement === first) {
       event.preventDefault();
       last.focus();

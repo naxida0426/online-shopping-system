@@ -20,6 +20,7 @@ function parseProductImage(req, res, next) {
           : "图片上传未完成，请选择一张 JPG、PNG 或 WebP 图片后重试。";
       req.imageUploadError = new OrderError(message, 422);
     }
+    if (!req.body || typeof req.body !== "object") req.body = {};
     next();
   });
 }

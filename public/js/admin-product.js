@@ -16,7 +16,8 @@
   function reject(message) {
     resetPreview();
     input.value = '';
-    input.setCustomValidity(message);
+    // 编辑页面允许沿用原图，仅在必填的新增页面设置自定义校验阻止提交。
+    input.setCustomValidity(input.required ? message : '');
     feedback.textContent = message;
     feedback.classList.add('is-error');
   }
@@ -27,7 +28,9 @@
     feedback.classList.remove('is-error');
     const file = input.files[0];
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    const allowedMime = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
+    const allowedExt = !file.type && /\.(jpe?g|png|webp)$/i.test(file.name || '');
+    if (!allowedMime && !allowedExt) {
       reject('请选择 JPG、PNG 或 WebP 图片。');
       return;
     }

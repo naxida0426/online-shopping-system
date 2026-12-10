@@ -169,6 +169,10 @@ async function renderOrder(req, res, { status = 200, errorMessage = "", view = "
   }
   const browse = readOrderOptions(req.query);
   if (view !== "show" && !(view === "receive" ? order.canReceive : order.canPay)) {
+    if (errorMessage) {
+      req.session.orderNotice = { id: order.id, text: errorMessage };
+      await sessionAction(req, "save");
+    }
     return res.redirect(303, orderUrl(order.id, browse));
   }
   const notice = req.session.orderNotice?.id === order.id ? req.session.orderNotice.text : "";

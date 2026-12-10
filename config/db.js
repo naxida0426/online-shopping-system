@@ -15,6 +15,12 @@ function getPool() {
       idleTimeout: 60000,
       queueLimit: 50
     });
+    // 统一 MySQL 会话时区为东八区（与前端闪购/统计日历 Asia/Shanghai 保持一致，避免云端 UTC 跨日偏差）。
+    if (pool.pool && typeof pool.pool.on === "function") {
+      pool.pool.on("connection", conn => {
+        conn.query("SET time_zone = '+08:00'");
+      });
+    }
   }
   return pool;
 }

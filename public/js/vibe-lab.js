@@ -50,18 +50,26 @@ prepareProductImages();
 
   async function copyText(text) {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      await navigator.clipboard.writeText(text);
-      return;
+      try {
+        await navigator.clipboard.writeText(text);
+        return;
+      } catch {
+        // 浏览器拒绝剪贴板 API 权限时平滑降级到 execCommand。
+      }
     }
+    const prevFocus = document.activeElement;
     const helper = document.createElement("textarea");
     helper.value = text;
     helper.setAttribute("readonly", "");
     helper.style.position = "fixed";
     helper.style.top = "-9999px";
     document.body.append(helper);
+    helper.focus();
     helper.select();
+    helper.setSelectionRange(0, text.length);
     const ok = document.execCommand && document.execCommand("copy");
     helper.remove();
+    if (prevFocus instanceof HTMLElement && prevFocus.isConnected) prevFocus.focus();
     if (!ok) throw new Error("copy failed");
   }
 
@@ -108,7 +116,7 @@ prepareProductImages();
         couponOutput.dataset.couponCode = code;
       }
       const copyButton = document.querySelector("[data-copy-coupon]");
-      if (copyButton) copyButton.disabled = false;
+      if (copyButton) copyButton.disabled = Boolean(coupon.redeemedAt);
       if (feedback) {
         feedback.textContent = coupon.redeemedAt ? "今日兑换码已使用。" : `已抽中 ¥${coupon.amount}，可在支付页抵扣。`;
       }
@@ -116,7 +124,8 @@ prepareProductImages();
       if (coupon.redeemedAt) clearCouponDraft();
       else saveCouponDraft(code);
     } catch (error) {
-      if (feedback) feedback.textContent = error.message;
+      const msg = error instanceof TypeError ? "网络连接失败，请稍后重试。" : (error.message || "抽取失败，请刷新后重试。");
+      if (feedback) feedback.textContent = msg;
       button.disabled = false;
     }
   });
@@ -184,10 +193,12 @@ prepareProductImages();
     }
   }
 
-  // 闪购倒计时采用服务端剩余秒数 + 单调时钟 performance.now()，不受客户端系统时间偏差影响。
+  // 闪购倒计时采用服务端剩余秒数锚定结束时间戳，兼顾防客户端静态时钟偏移与设备休眠唤醒自动校准。
   let flashTimer;
   let flashEndAt = 0;
   let rolloverScheduled = false;
+  let rolloverRetries = 0;
+  let flashRefreshInFlight = false;
 
   function renderFlashClock() {
     const clock = document.querySelector("[data-flash-countdown]");
@@ -196,7 +207,7 @@ prepareProductImages();
       flashTimer = undefined;
       return;
     }
-    const seconds = Math.max(0, Math.ceil((flashEndAt - performance.now()) / 1000));
+    const seconds = Math.max(0, Math.ceil((flashEndAt - Date.now()) / 1000));
     clock.textContent = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
       .map(n => String(n).padStart(2, "0"))
       .join(":");
@@ -204,9 +215,10 @@ prepareProductImages();
       clearInterval(flashTimer);
       flashTimer = undefined;
       document.querySelector("[data-flash-buy]")?.setAttribute("disabled", "");
-      if (!rolloverScheduled) {
+      if (!rolloverScheduled && rolloverRetries < 2) {
         rolloverScheduled = true;
-        setTimeout(() => document.dispatchEvent(new CustomEvent("flash:refresh")), 1500);
+        rolloverRetries += 1;
+        setTimeout(() => document.dispatchEvent(new CustomEvent("flash:refresh", { detail: { fromCart: false } })), 1500);
       }
     }
   }
@@ -219,20 +231,27 @@ prepareProductImages();
     if (!clock) return;
     const remaining = Number(clock.dataset.remaining);
     if (Number.isFinite(remaining) && remaining >= 0) {
-      flashEndAt = performance.now() + remaining * 1000;
+      flashEndAt = Date.now() + remaining * 1000;
+      if (remaining > 0) rolloverRetries = 0;
     } else {
       const expiresAt = Number(clock.dataset.expiresAt);
-      flashEndAt = performance.now() + Math.max(0, expiresAt - Date.now());
+      flashEndAt = Date.now() + Math.max(0, expiresAt - Date.now());
     }
     renderFlashClock();
-    if (flashEndAt > performance.now()) {
+    if (flashEndAt > Date.now()) {
       flashTimer = setInterval(renderFlashClock, 1000);
     }
   }
 
   if (document.querySelector(".flash-card")) {
     startFlashClock();
-    document.addEventListener("flash:refresh", async () => {
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) renderFlashClock();
+    });
+    document.addEventListener("flash:refresh", async event => {
+      if (flashRefreshInFlight) return;
+      flashRefreshInFlight = true;
+      const fromCart = Boolean(event?.detail?.fromCart);
       const featuredRefresh = refreshFeatured().catch(() => tell("主推商品更新失败，请刷新页面重试。"));
       try {
         const response = await fetch("/promotions/flash", { headers: { Accept: "text/html" }, cache: "no-store" });
@@ -247,13 +266,30 @@ prepareProductImages();
         const note = document.querySelector("[data-flash-refresh-error]");
         if (note) {
           note.hidden = false;
-          note.textContent = "商品已加入购物袋，闪购更新失败，请刷新查看下一件商品。";
+          note.textContent = fromCart
+            ? "商品已加入购物袋，闪购更新失败，请刷新查看下一件商品。"
+            : "闪购更新失败，请刷新页面查看最新活动商品。";
         }
       } finally {
         await featuredRefresh;
+        flashRefreshInFlight = false;
       }
     });
   }
+
+  // 账户下拉菜单支持点击外部区域或按 Escape 关闭，提升键盘与桌面交互体验。
+  document.addEventListener("click", event => {
+    document.querySelectorAll("details.account-menu[open]").forEach(menu => {
+      if (!menu.contains(event.target)) menu.removeAttribute("open");
+    });
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    document.querySelectorAll("details.account-menu[open]").forEach(menu => {
+      menu.removeAttribute("open");
+      menu.querySelector("summary")?.focus();
+    });
+  });
 
   document.addEventListener("click", async event => {
     const copyTrigger = event.target.closest("[data-copy-text]");

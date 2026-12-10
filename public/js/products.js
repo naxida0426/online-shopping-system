@@ -72,10 +72,17 @@
   }
 
   function closeOpenModals() {
-    document.querySelectorAll(".modal.show").forEach(modal => {
+    results.querySelectorAll(".modal").forEach(modal => {
       const instance = window.bootstrap?.Modal?.getInstance(modal);
-      if (instance) instance.hide();
+      if (instance) {
+        instance.hide();
+        instance.dispose();
+      }
     });
+    document.querySelectorAll(".modal-backdrop").forEach(el => el.remove());
+    document.body.classList.remove("modal-open");
+    document.body.style.removeProperty("overflow");
+    document.body.style.removeProperty("padding-right");
   }
 
   function showLoadError(onRetry) {
@@ -109,7 +116,7 @@
       });
       if (!response.ok) throw new Error("目录加载失败");
       const html = await response.text();
-      if (signal.aborted) return false;
+      if (signal.aborted) return "aborted";
 
       const parsed = new DOMParser().parseFromString(`<section>${html}</section>`, "text/html");
       const fragmentRoot = parsed.body.firstElementChild;
@@ -143,11 +150,11 @@
           behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
         });
       }
-      return true;
+      return "ok";
     } catch (error) {
-      if (error.name === "AbortError") return false;
+      if (error.name === "AbortError") return "aborted";
       showLoadError(() => loadCatalog(state, { historyMode: "none" }));
-      return false;
+      return "error";
     } finally {
       if (controller?.signal === signal) {
         results.removeAttribute("aria-busy");
@@ -157,15 +164,14 @@
   }
 
   document.addEventListener("click", async event => {
-    const categoryLink = event.target.closest("[data-category],[data-header-category]");
+    const categoryLink = event.target.closest("[data-category]");
     if (categoryLink && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       event.preventDefault();
-      const targetCategory = categoryLink.dataset.category || categoryLink.dataset.headerCategory || "all";
-      const ok = await loadCatalog(
+      const targetCategory = categoryLink.dataset.category || "all";
+      await loadCatalog(
         { ...state, query: (searchInput?.value || "").trim().slice(0, 100), category: targetCategory, page: 1 },
         { historyMode: "push", scrollToControls: true }
       );
-      if (!ok && !controller) location.href = categoryLink.href;
       return;
     }
 
@@ -173,25 +179,34 @@
     if (pageLink && results.contains(pageLink) && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       event.preventDefault();
       const targetPage = Number.parseInt(pageLink.dataset.page || "1", 10);
-      const ok = await loadCatalog(
+      await loadCatalog(
         { ...state, query: (searchInput?.value || "").trim().slice(0, 100), page: Number.isSafeInteger(targetPage) && targetPage > 0 ? targetPage : 1 },
         { historyMode: "push", scrollToControls: true }
       );
-      if (!ok && !controller) location.href = pageLink.href;
     }
   });
 
   if (searchForm && searchInput) {
+    let composing = false;
+    const scheduleSearch = () => {
+      clearTimeout(searchDelay);
+      searchDelay = setTimeout(() => {
+        loadCatalog({ ...state, query: searchInput.value.trim().slice(0, 100), page: 1 }, { historyMode: "replace" });
+      }, 220);
+    };
     searchForm.addEventListener("submit", event => {
       event.preventDefault();
       clearTimeout(searchDelay);
       loadCatalog({ ...state, query: searchInput.value.trim().slice(0, 100), page: 1 }, { historyMode: "push" });
     });
+    searchInput.addEventListener("compositionstart", () => { composing = true; });
+    searchInput.addEventListener("compositionend", () => {
+      composing = false;
+      scheduleSearch();
+    });
     searchInput.addEventListener("input", () => {
-      clearTimeout(searchDelay);
-      searchDelay = setTimeout(() => {
-        loadCatalog({ ...state, query: searchInput.value.trim().slice(0, 100), page: 1 }, { historyMode: "replace" });
-      }, 220);
+      if (composing) return;
+      scheduleSearch();
     });
   }
 

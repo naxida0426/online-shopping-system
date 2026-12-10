@@ -9,7 +9,7 @@
     <p class="payment-notice">确认后订单将变为“已完成”，并进入该订单的商品评价列表。</p>
     <form action="<%= orderUrl(order.id,browse,'receive') %>" method="post">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <label class="mb-3 d-block"><input type="checkbox" name="confirmReceipt" value="yes" required> 我已收到该订单的全部商品</label>
+      <div class="form-check mb-3"><input class="form-check-input" id="confirm-receipt-check" type="checkbox" name="confirmReceipt" value="yes" required><label class="form-check-label" for="confirm-receipt-check">我已收到该订单的全部商品</label></div>
       <button class="btn btn-brand" type="submit">确认收货并评价</button>
     </form>
   </section>

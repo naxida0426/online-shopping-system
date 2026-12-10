@@ -66,8 +66,8 @@
       <div class="col-md-6">
         <label class="form-label" for="p-color">图片背景</label>
         <select class="form-select" id="p-color" name="color">
-          <% ['sand','sage','stone','peach','paper','clay'].forEach(c => { %>
-            <option value="<%= c %>" <%= values.color === c ? 'selected' : '' %>><%= c %></option>
+          <% Object.entries({sand:'暖沙色（默认）',sage:'鼠尾草绿',stone:'浅岩灰',peach:'柔桃色',paper:'纸白色',clay:'陶土色'}).forEach(([c, label]) => { %>
+            <option value="<%= c %>" <%= values.color === c ? 'selected' : '' %>><%= label %></option>
           <% }) %>
         </select>
       </div>

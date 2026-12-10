@@ -25,8 +25,11 @@ router.get("/partial", async (req, res, next) => {
   try {
     const catalog = await getProductList({ ...options, sort });
     await markFavorites(req.user?.id, catalog.products);
+    const browseUrl = catalogUrl(options.query, catalog.category, catalog.pagination.page, catalog.sort);
+    const currentUrl = activePage === "home" ? browseUrl.replace(/^\/products/, "/") : browseUrl;
     res.render("partials/product-grid", {
       activePage,
+      currentUrl,
       query: options.query,
       ...catalog
     });

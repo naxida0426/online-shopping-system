@@ -3,11 +3,11 @@
   if (!element) return;
   const remaining = Number(element.dataset.remaining);
   if (!Number.isFinite(remaining)) return;
-  const end = performance.now() + remaining * 1000;
+  const end = Date.now() + remaining * 1000;
   const label = element.querySelector("[data-countdown-text]");
   let timer;
   function update() {
-    const seconds = Math.max(0, Math.ceil((end - performance.now()) / 1000));
+    const seconds = Math.max(0, Math.ceil((end - Date.now()) / 1000));
     label.textContent = `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
     if (seconds === 0) {
       clearInterval(timer);
@@ -24,5 +24,8 @@
     }
   }
   timer = setInterval(update, 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) update();
+  });
   update();
 })();

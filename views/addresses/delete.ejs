@@ -4,7 +4,7 @@
 
   <div class="cart-heading"><h1>删除收货地址</h1><a class="btn btn-outline-brand" href="/account/addresses<%= addressBookSuffix %>">返回地址簿</a></div>
   <section class="lab-panel order-card address-form"><h2>确认删除这个地址？</h2><p><%= address.recipientName %> · <%= address.recipientPhone %></p><p class="address-text"><%= address.recipientAddress %></p><p>删除后不会影响历史订单。若删除默认地址，系统会将剩余地址中最新添加的一条设为默认。</p>
-    <form method="post" action="/account/addresses/<%= address.id %>/delete<%= addressBookSuffix %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="confirmDelete" value="yes"><button type="submit" class="btn btn-brand">确认删除</button></form>
+    <form method="post" action="/account/addresses/<%= address.id %>/delete<%= addressBookSuffix %>" class="payment-actions"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="confirmDelete" value="yes"><button type="submit" class="btn btn-danger">确认删除</button><a class="btn btn-outline-brand" href="/account/addresses<%= addressBookSuffix %>">暂不删除</a></form>
   </section>
 </main>
 <%- include('../partials/footer') %>

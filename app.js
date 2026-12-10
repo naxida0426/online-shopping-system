@@ -6,6 +6,7 @@ const { getCartQuantity } = require("./services/cartService");
 const { markFavorites } = require("./services/favoriteService");
 const { getFlashOffer, getTodayCode } = require("./services/promotionService");
 const { checkDatabase, describeDatabaseError, closePool } = require("./config/db");
+const { flushPendingMail } = require("./services/mailService");
 const { readBrowseOptions, readSortOption, catalogUrl, productUrl } = require("./utils/catalog");
 const { SITE_NAME, pageTitle, wantsJson, securityHeaders } = require("./utils/http");
 const { paymentTimeoutSeconds } = require("./config/orders");
@@ -31,6 +32,8 @@ if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 app.use(securityHeaders);
 app.use(express.urlencoded({ extended: false, limit: "10kb", parameterLimit: 20 }));
 app.use((req, res, next) => {
+  // Express 5 在非表单 POST 请求下不会初始化 req.body，统一兜底为空对象避免后续解构抛 500。
+  if (!req.body || typeof req.body !== "object") req.body = {};
   res.locals.currentUser = null;
   res.locals.csrfToken = "";
   res.locals.sort = "default";
@@ -44,7 +47,13 @@ app.locals.siteName = SITE_NAME;
 app.locals.shopUrl = catalogUrl;
 app.locals.productUrl = productUrl;
 app.locals.year = new Date().getFullYear();
-app.locals.safeJson = value => JSON.stringify(value).replace(/</g, "\\u003c");
+app.locals.safeJson = value =>
+  JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 app.locals.currentUrl = "/";
 app.locals.currentUser = null;
 app.locals.csrfToken = "";
@@ -167,7 +176,11 @@ app.use((error, req, res, next) => {
   }
   // 不输出原始 SQL、连接配置或驱动错误详情，防止泄漏账号与凭据。
   const isDatabaseError = error.code === "DB_CONFIG_INVALID" || /^(DB_|ER_|ECONN|ETIMEDOUT|ENOTFOUND|EHOST|PROTOCOL_|POOL_)/.test(error.code || "");
-  console.error(isDatabaseError ? "[database] 数据读取失败，请执行 npm run db:check。" : "[app] 请求处理失败。");
+  console.error(
+    isDatabaseError
+      ? "[database] 数据读取失败，请执行 npm run db:check。"
+      : `[app] 请求处理失败 (${req.method} ${req.path} ${error.code || error.name || "ERROR"})。`
+  );
   return reply(
     isDatabaseError ? 503 : 500,
     isDatabaseError ? "DB_UNAVAILABLE" : "INTERNAL_ERROR",
@@ -195,7 +208,16 @@ if (require.main === module) {
       .catch(error => console.error(`数据库检查：${describeDatabaseError(error)}`));
   });
   const shutdown = () => {
-    server.close(() => stopExpiry().then(closeSessionStore).then(closePool).then(() => process.exit(0)));
+    server.close(() => {
+      Promise.resolve()
+        .then(() => stopExpiry())
+        .then(() => flushPendingMail(5000))
+        .then(() => closeSessionStore())
+        .then(() => closePool())
+        .then(() => process.exit(0))
+        .catch(() => process.exit(1));
+    });
+    if (typeof server.closeIdleConnections === "function") server.closeIdleConnections();
     setTimeout(() => process.exit(1), 10000).unref();
   };
   process.once("SIGINT", shutdown);

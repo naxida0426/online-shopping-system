@@ -4,7 +4,7 @@ const { OrderError } = require("../utils/order-error");
 
 async function lockOrder(c, userId, id) {
   if (!["string", "number"].includes(typeof id) || !isValidProductId(id)) throw new OrderError("订单不存在或不属于当前账号。", 404);
-  const [[order]] = await c.execute(`SELECT id, total_amount, order_status, payment_status,
+  const [[order]] = await c.execute(`SELECT id, total_amount, order_status, payment_status, cancel_reason,
     expires_at <= CURRENT_TIMESTAMP AS expired FROM orders WHERE id = ? AND user_id = ? FOR UPDATE`, [Number(id), userId]);
   if (!order) throw new OrderError("订单不存在或不属于当前账号。", 404);
   const [[payment]] = await c.execute("SELECT id, amount, method, status FROM payments WHERE order_id = ? FOR UPDATE", [order.id]);
