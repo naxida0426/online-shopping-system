@@ -184,6 +184,20 @@ module.exports=async function verifyBusiness(t,{pool,base}){
    assert.equal((await getOwnOrder(users[0],id)).shipmentEmailStatus,'sent');
    assert.equal((await bob.post(`/orders/${id}/shipment-email`)).status,404);
    assert.equal((await alice.post(`/admin/orders/${id}/shipment-email`)).status,403);
+   const { backfillLegacyShipmentLogistics } = require('../scripts/migrate-shipment-email');
+   const legacyId = await makeOrder();
+   await simulatePayment(users[0], legacyId, 'success');
+   await pool.execute("UPDATE orders SET order_status='completed', shipping_carrier=NULL, tracking_no=NULL, shipped_at=NULL, completed_at=NULL WHERE id=?", [legacyId]);
+   assert.ok((await backfillLegacyShipmentLogistics(pool)) >= 1);
+   const [[legacy]] = await pool.execute('SELECT shipping_carrier, tracking_no, shipped_at, completed_at FROM orders WHERE id=?', [legacyId]);
+   assert.equal(legacy.shipping_carrier, 'VIBE 实验室专送');
+   assert.match(legacy.tracking_no, new RegExp(`^VL\\d{8}${String(legacyId).padStart(6, '0')}$`));
+   assert.ok(legacy.shipped_at && legacy.completed_at);
+   const [[kept]] = await pool.execute('SELECT shipping_carrier, tracking_no FROM orders WHERE id=?', [id]);
+   assert.equal(kept.shipping_carrier, '顺丰速运');assert.equal(kept.tracking_no, 'SF-2026-9999');
+   assert.equal(await backfillLegacyShipmentLogistics(pool), 0);
+   const [[legacyAfter]] = await pool.execute('SELECT shipping_carrier, tracking_no, shipped_at, completed_at FROM orders WHERE id=?', [legacyId]);
+   assert.deepEqual(legacyAfter, legacy);
   });
   await t.test('邮件重试有上限，新进程仍能识别已支付订单而不重复扣库存',async()=>{
    const id=await makeOrder();await simulatePayment(users[0],id,'success');await pool.execute("UPDATE order_emails SET status='failed',attempts=5,updated_at=DATE_SUB(NOW(),INTERVAL 120 SECOND) WHERE order_id=?",[id]);let calls=0;
