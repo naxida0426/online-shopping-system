@@ -125,7 +125,9 @@
 
       closeOpenModals();
       const fragment = document.createDocumentFragment();
-      while (fragmentRoot.firstChild) fragment.append(document.importNode(fragmentRoot.firstChild, true));
+      for (const child of Array.from(fragmentRoot.childNodes)) {
+        fragment.append(document.importNode(child, true));
+      }
       results.replaceChildren(fragment);
       if (typeof window.prepareProductImages === "function") window.prepareProductImages(results);
 
